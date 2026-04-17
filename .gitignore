@@ -1,0 +1,9 @@
+node_modules
+dist
+.DS_Store
+*.log
+quay.zip
+.vite
+
+# generated brand assets (Leonardo outputs, screenshots)
+docs/brand/

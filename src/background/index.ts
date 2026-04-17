@@ -1,0 +1,236 @@
+import type { BgRequest, BgResponse } from "@/types";
+import { executeTool } from "@/lib/tools/executor";
+import {
+  closeSession,
+  createSessionFromTab,
+  disablePanelForTab,
+  findSessionForTab,
+  getActiveTab,
+  getSession,
+  listSessions,
+  renameSession,
+  syncPanelForTab,
+  updateSession,
+} from "@/lib/sessions";
+import {
+  getRecipe,
+  recipeIdFromAlarm,
+  rehydrateAlarms,
+  updateRecipe,
+} from "@/lib/recipes";
+import { runMigration } from "@/lib/migration";
+
+const SIDE_PANEL_PATH = "src/sidepanel/index.html";
+
+chrome.runtime.onInstalled.addListener(async () => {
+  try {
+    await runMigration();
+    await chrome.sidePanel.setOptions({
+      path: SIDE_PANEL_PATH,
+      enabled: false,
+    });
+    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+    await rehydrateAlarms();
+  } catch (err) {
+    console.error("onInstalled setup:", err);
+  }
+});
+
+chrome.runtime.onStartup.addListener(async () => {
+  try {
+    await runMigration();
+    await rehydrateAlarms();
+  } catch (err) {
+    console.warn("onStartup setup failed:", err);
+  }
+});
+
+chrome.action.onClicked.addListener((tab) => {
+  if (!tab.id || !tab.windowId) return;
+  // Fire-and-forget: Chrome queues setOptions before open internally, but we
+  // MUST NOT await between the user gesture and sidePanel.open().
+  chrome.sidePanel.setOptions({
+    tabId: tab.id,
+    path: SIDE_PANEL_PATH,
+    enabled: true,
+  });
+  chrome.sidePanel.open({ tabId: tab.id }).catch(() => {
+    chrome.sidePanel.open({ windowId: tab.windowId! }).catch(console.error);
+  });
+});
+
+chrome.runtime.onMessage.addListener((message: BgRequest, _sender, sendResponse) => {
+  (async (): Promise<BgResponse> => {
+    try {
+      switch (message.type) {
+        case "EXEC_TOOL": {
+          const session = await getSession(message.sessionId);
+          if (!session) return { ok: false, error: "Session not found" };
+          await updateSession(session.id, {});
+          const result = await executeTool(message.call, { session });
+          return { ok: true, result };
+        }
+        case "LIST_SESSIONS":
+          return { ok: true, result: await listSessions() };
+        case "GET_SESSION_FOR_TAB": {
+          const s = await findSessionForTab(message.tabId);
+          return { ok: true, result: s };
+        }
+        case "CREATE_SESSION": {
+          const s = await createSessionFromTab(message.tabId, message.title);
+          return { ok: true, result: s };
+        }
+        case "CLOSE_SESSION": {
+          await closeSession(message.sessionId);
+          return { ok: true };
+        }
+        case "RENAME_SESSION": {
+          const s = await renameSession(message.sessionId, message.title);
+          return { ok: true, result: s };
+        }
+        case "RESOLVE_ACTIVE_SESSION": {
+          const tab = await getActiveTab();
+          if (!tab?.id) return { ok: true, result: null };
+          const s = await findSessionForTab(tab.id);
+          return { ok: true, result: s };
+        }
+        default:
+          return { ok: false, error: "Unknown message type" };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { ok: false, error: msg };
+    }
+  })().then(sendResponse);
+  return true;
+});
+
+/* --- panel visibility sync --- */
+
+chrome.tabs.onCreated.addListener(async (tab) => {
+  if (tab.id) await syncPanelForTab(tab.id);
+});
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if ("groupId" in changeInfo) {
+    await syncPanelForTab(tabId);
+  }
+});
+
+chrome.tabs.onAttached.addListener(async (tabId) => {
+  await syncPanelForTab(tabId);
+});
+
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  const s = await findSessionForTab(tabId);
+  if (s) {
+    chrome.runtime
+      .sendMessage({ type: "BG_ACTIVE_SESSION_CHANGED", session: s })
+      .catch(() => {});
+  }
+});
+
+chrome.windows.onFocusChanged.addListener(async () => {
+  const tab = await getActiveTab();
+  if (!tab?.id) return;
+  const s = await findSessionForTab(tab.id);
+  if (s) {
+    chrome.runtime
+      .sendMessage({ type: "BG_ACTIVE_SESSION_CHANGED", session: s })
+      .catch(() => {});
+  }
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const sessions = await listSessions();
+  for (const s of sessions) {
+    if (s.rootTabId === tabId) {
+      await updateSession(s.id, { rootTabId: null });
+    }
+  }
+  await disablePanelForTab(tabId);
+});
+
+/* --- Scheduled recipe executor (headless, no side panel required) --- */
+
+async function notify(title: string, message: string): Promise<void> {
+  try {
+    await chrome.notifications.create({
+      type: "basic",
+      iconUrl: "data:image/svg+xml;base64," +
+        btoa(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="%237ea96b"/><text x="16" y="23" font-size="20" font-weight="800" font-family="monospace" text-anchor="middle" fill="white">Q</text></svg>',
+        ),
+      title,
+      message,
+    });
+  } catch (err) {
+    console.warn("notification failed:", err);
+  }
+}
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  const recipeId = recipeIdFromAlarm(alarm.name);
+  if (!recipeId) return;
+  const recipe = await getRecipe(recipeId);
+  if (!recipe) return;
+  if (!recipe.sessionId) {
+    await updateRecipe(recipeId, {
+      lastRunAt: Date.now(),
+      lastRunError: "Recipe has no associated session",
+    });
+    await notify("Quay · scheduled recipe failed", `${recipe.name}: no session`);
+    return;
+  }
+  const session = await getSession(recipe.sessionId);
+  if (!session) {
+    await updateRecipe(recipeId, {
+      lastRunAt: Date.now(),
+      lastRunError: "Session no longer exists",
+    });
+    await notify("Quay · scheduled recipe failed", `${recipe.name}: session gone`);
+    return;
+  }
+
+  let failureAt = -1;
+  let failureMsg = "";
+  for (let i = 0; i < recipe.steps.length; i++) {
+    const step = recipe.steps[i];
+    try {
+      const r = await executeTool(
+        {
+          id: `sched-${i}-${Date.now()}`,
+          name: step.toolName,
+          arguments: step.arguments,
+        },
+        { session },
+      );
+      if (r.isError) {
+        failureAt = i;
+        failureMsg = r.content;
+        break;
+      }
+    } catch (err) {
+      failureAt = i;
+      failureMsg = err instanceof Error ? err.message : String(err);
+      break;
+    }
+  }
+
+  if (failureAt >= 0) {
+    await updateRecipe(recipeId, {
+      lastRunAt: Date.now(),
+      lastRunError: `Step ${failureAt + 1} (${recipe.steps[failureAt].toolName}) failed: ${failureMsg}`,
+    });
+    await notify(
+      "Quay · scheduled recipe failed",
+      `${recipe.name}: step ${failureAt + 1} failed`,
+    );
+  } else {
+    await updateRecipe(recipeId, {
+      lastRunAt: Date.now(),
+      lastRunError: undefined,
+    });
+    await notify("Quay · recipe completed", `${recipe.name} ran successfully`);
+  }
+});
