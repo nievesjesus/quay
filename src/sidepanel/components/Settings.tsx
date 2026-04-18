@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore, useActiveSession, useActiveMemory } from "@/lib/store";
 import { providerLabels, LOCAL_PROVIDERS, OLLAMA_DEFAULT_BASE } from "@/lib/providers";
 import { listModels } from "@/sidepanel/agent";
@@ -24,17 +24,28 @@ export default function Settings() {
   const [selected, setSelected] = useState<ProviderId>(
     settings.activeProvider ?? "openai",
   );
-  const [keyInput, setKeyInput] = useState("");
-  const [modelInput, setModelInput] = useState("");
+  const [drafts, setDrafts] = useState<
+    Partial<Record<ProviderId, { apiKey?: string; model?: string }>>
+  >({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modelOpen, setModelOpen] = useState(false);
+  const [modelQuery, setModelQuery] = useState("");
+
+  const keyInput =
+    drafts[selected]?.apiKey ??
+    settings.providers[selected]?.apiKey ??
+    defaultKeyFor(selected);
+  const modelInput =
+    drafts[selected]?.model ?? settings.providers[selected]?.model ?? "";
+  const setKeyInput = (v: string) =>
+    setDrafts((d) => ({ ...d, [selected]: { ...d[selected], apiKey: v } }));
+  const setModelInput = (v: string) =>
+    setDrafts((d) => ({ ...d, [selected]: { ...d[selected], model: v } }));
 
   useEffect(() => {
-    const cfg = settings.providers[selected];
-    setKeyInput(cfg?.apiKey ?? defaultKeyFor(selected));
-    setModelInput(cfg?.model ?? "");
     setError(null);
-  }, [selected, settings.providers]);
+  }, [selected]);
 
   useEffect(() => {
     if (activeSession) refreshMemory(activeSession.id);
@@ -43,6 +54,35 @@ export default function Settings() {
   const providerList = models[selected] ?? [];
   const isLocal = LOCAL_PROVIDERS.includes(selected);
   const fetchReady = isLocal ? true : !!keyInput;
+
+  const selectedModel = providerList.find((m) => m.id === modelInput);
+  const isFreeLocal = isLocal && !!modelInput;
+  const hasPricing =
+    isFreeLocal ||
+    (selectedModel != null &&
+      (typeof selectedModel.inputCostPer1M === "number" ||
+        typeof selectedModel.outputCostPer1M === "number"));
+  const inCost = selectedModel?.inputCostPer1M ?? 0;
+  const outCost = selectedModel?.outputCostPer1M ?? 0;
+  const avgCost = (inCost + outCost) / 2;
+  const fmtCost = (v: number) =>
+    v === 0 ? "0" : v < 0.01 ? v.toFixed(4) : v < 1 ? v.toFixed(3) : v.toFixed(2);
+  const filteredModels = useMemo(() => {
+    const q = modelQuery.trim().toLowerCase();
+    if (!q) return providerList;
+    return providerList.filter(
+      (m) =>
+        m.id.toLowerCase().includes(q) ||
+        (m.name ?? "").toLowerCase().includes(q),
+    );
+  }, [providerList, modelQuery]);
+  const modelLabel = selectedModel
+    ? `${selectedModel.name || selectedModel.id}${
+        selectedModel.contextWindow
+          ? ` (${selectedModel.contextWindow.toLocaleString()} ctx)`
+          : ""
+      }`
+    : modelInput;
 
   const onFetchModels = async () => {
     setLoading(true);
@@ -78,6 +118,7 @@ export default function Settings() {
     };
     next.activeProvider = selected;
     await saveSettings(next);
+    setDrafts((d) => ({ ...d, [selected]: undefined }));
     setError(null);
   };
 
@@ -107,35 +148,113 @@ export default function Settings() {
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
           />
-        </div>
-        <div className="row">
-          <button className="btn-ghost" disabled={!fetchReady || loading} onClick={onFetchModels}>
-            {loading ? "Loading…" : "Fetch models"}
+          <button
+            className="btn-ghost"
+            disabled={!fetchReady || loading}
+            onClick={onFetchModels}
+          >
+            {loading ? "Loading…" : providerList.length ? "Refetch" : "Fetch"}
           </button>
-          <span className="hint">
-            {providerList.length
-              ? `${providerList.length} models available`
-              : isLocal
-              ? "Make sure Ollama is running locally"
-              : "Fetch to populate"}
-          </span>
         </div>
         <div className="row">
           <label>Model</label>
-          <select
-            value={modelInput}
-            onChange={(e) => setModelInput(e.target.value)}
-            disabled={!providerList.length}
-          >
-            {!providerList.length ? <option value="">—</option> : null}
-            {providerList.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name || m.id}
-                {m.contextWindow ? `  (${m.contextWindow.toLocaleString()} ctx)` : ""}
-              </option>
-            ))}
-          </select>
+          <div className="combo">
+            <input
+              type="text"
+              className="combo-input"
+              placeholder={
+                providerList.length
+                  ? `Search ${providerList.length} models…`
+                  : isLocal
+                  ? "Make sure Ollama is running, then fetch"
+                  : "Fetch models first"
+              }
+              disabled={!providerList.length}
+              value={modelOpen ? modelQuery : modelLabel}
+              onFocus={() => {
+                setModelQuery("");
+                setModelOpen(true);
+              }}
+              onClick={() => {
+                if (!modelOpen) {
+                  setModelQuery("");
+                  setModelOpen(true);
+                }
+              }}
+              onChange={(e) => {
+                setModelQuery(e.target.value);
+                setModelOpen(true);
+              }}
+              onBlur={() => window.setTimeout(() => setModelOpen(false), 120)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setModelOpen(false);
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+            />
+            {modelOpen && providerList.length ? (
+              <ul className="combo-list">
+                {filteredModels.length === 0 ? (
+                  <li className="combo-empty">No matches</li>
+                ) : (
+                  filteredModels.slice(0, 80).map((m) => (
+                    <li
+                      key={m.id}
+                      className={m.id === modelInput ? "on" : ""}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setModelInput(m.id);
+                        setModelOpen(false);
+                        setModelQuery("");
+                      }}
+                    >
+                      <span className="combo-name">{m.name || m.id}</span>
+                      {m.contextWindow ? (
+                        <span className="combo-ctx">
+                          {m.contextWindow.toLocaleString()} ctx
+                        </span>
+                      ) : null}
+                    </li>
+                  ))
+                )}
+                {filteredModels.length > 80 ? (
+                  <li className="combo-more">
+                    +{filteredModels.length - 80} more — refine your search
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
+          </div>
+          {settings.activeProvider === selected &&
+          settings.providers[selected]?.model === modelInput &&
+          modelInput ? (
+            <span className="badge badge-active">active</span>
+          ) : null}
         </div>
+        {hasPricing ? (
+          <div className="price-card">
+            <div className="price-main">
+              <span className="price-value">
+                {isFreeLocal || avgCost === 0 ? "Free" : `$${fmtCost(avgCost)}`}
+              </span>
+              <span className="price-unit">
+                {isFreeLocal ? "runs locally" : "avg / 1M tokens"}
+              </span>
+            </div>
+            {isFreeLocal ? null : (
+              <div className="price-break">
+                <span>
+                  <em>in</em> ${fmtCost(inCost)}
+                </span>
+                <span className="price-sep">·</span>
+                <span>
+                  <em>out</em> ${fmtCost(outCost)}
+                </span>
+              </div>
+            )}
+          </div>
+        ) : null}
         <div className="row">
           <button
             className="btn-primary"
@@ -144,9 +263,6 @@ export default function Settings() {
           >
             Save & set active
           </button>
-          {settings.activeProvider === selected ? (
-            <span className="badge">active</span>
-          ) : null}
         </div>
         {error ? <div className="error">{error}</div> : null}
       </section>

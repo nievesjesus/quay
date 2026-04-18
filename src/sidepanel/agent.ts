@@ -11,6 +11,7 @@ import type {
   ToolResult,
 } from "@/types";
 import { providers, LOCAL_PROVIDERS } from "@/lib/providers";
+import { enrichPricing } from "@/lib/providers/pricing";
 import { newId } from "@/lib/providers/types";
 import { TOOL_SCHEMAS, WRITING_TOOLS } from "@/lib/tools/schemas";
 import { recordUsage } from "@/lib/usage/tracker";
@@ -357,7 +358,8 @@ export async function listModels(
   providerId: ProviderId,
   apiKey: string,
 ): Promise<ModelInfo[]> {
-  return providers[providerId].listModels(apiKey);
+  const list = await providers[providerId].listModels(apiKey);
+  return enrichPricing(providerId, list);
 }
 
 export async function createSessionFromActiveTab(): Promise<Session> {

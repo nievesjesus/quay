@@ -4,7 +4,7 @@ export default defineManifest({
   manifest_version: 3,
   name: "Quay",
   version: "0.1.0",
-  description: "Side-panel AI with autonomous browsing, per-tab-group sessions, and BYO-key LLM support.",
+  description: "Your AI sidekick in the browser. Ask about any page, let it browse for you, and keep each task in its own tidy tab group.",
   minimum_chrome_version: "116",
   action: {
     default_title: "Open Quay",
