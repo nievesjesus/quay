@@ -64,7 +64,6 @@ export default function Settings() {
         typeof selectedModel.outputCostPer1M === "number"));
   const inCost = selectedModel?.inputCostPer1M ?? 0;
   const outCost = selectedModel?.outputCostPer1M ?? 0;
-  const avgCost = (inCost + outCost) / 2;
   const fmtCost = (v: number) =>
     v === 0 ? "0" : v < 0.01 ? v.toFixed(4) : v < 1 ? v.toFixed(3) : v.toFixed(2);
   const filteredModels = useMemo(() => {
@@ -153,7 +152,7 @@ export default function Settings() {
             disabled={!fetchReady || loading}
             onClick={onFetchModels}
           >
-            {loading ? "Loading…" : providerList.length ? "Refetch" : "Fetch"}
+            {loading ? "Loading…" : "Fetch"}
           </button>
         </div>
         <div className="row">
@@ -236,20 +235,16 @@ export default function Settings() {
           <div className="price-card">
             <div className="price-main">
               <span className="price-value">
-                {isFreeLocal || avgCost === 0 ? "Free" : `$${fmtCost(avgCost)}`}
+                {isFreeLocal || inCost === 0 ? "Free" : `$${fmtCost(inCost)}`}
               </span>
               <span className="price-unit">
-                {isFreeLocal ? "runs locally" : "avg / 1M tokens"}
+                {isFreeLocal ? "runs locally" : "per 1M input tokens"}
               </span>
             </div>
             {isFreeLocal ? null : (
               <div className="price-break">
                 <span>
-                  <em>in</em> ${fmtCost(inCost)}
-                </span>
-                <span className="price-sep">·</span>
-                <span>
-                  <em>out</em> ${fmtCost(outCost)}
+                  <em>output</em> ${fmtCost(outCost)} / 1M
                 </span>
               </div>
             )}
