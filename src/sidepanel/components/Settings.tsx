@@ -297,14 +297,6 @@ export default function Settings() {
           />
           Require confirmation before writing actions
         </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={settings.planFirst}
-            onChange={(e) => setOpt("planFirst", e.target.checked)}
-          />
-          Show plan for approval before running (plan-first)
-        </label>
         <div className="row">
           <label>Max autonomous steps</label>
           <input

@@ -17,6 +17,7 @@ import { createRecipe } from "@/lib/recipes";
 import MessageList from "./MessageList";
 import ApprovalModal from "./ApprovalModal";
 import AutonomyToggle from "./AutonomyToggle";
+import PlanFirstToggle from "./PlanFirstToggle";
 import UsageBar from "./UsageBar";
 import EmptySession from "./EmptySession";
 import MemoryPopover from "./MemoryPopover";
@@ -269,6 +270,7 @@ export default function Chat() {
           <div className="composer-row">
             <div className="composer-row-left">
               <AutonomyToggle />
+              <PlanFirstToggle />
             </div>
             {running ? (
               <button className="btn-stop" onClick={onStop} title="Stop">
