@@ -228,6 +228,22 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
     },
   },
   {
+    name: "web_search",
+    description:
+      "Search the web and return results (title, URL, extracted content snippet). Use when the user's question needs current information or facts not on the current page or in your knowledge. Prefer a single focused query; re-query only if the first result set is clearly off-topic.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Search query." },
+        max_results: {
+          type: "number",
+          description: "How many results to return. Default 5, max 10.",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
     name: "extract_structured",
     description:
       "Extract structured data from the current page using CSS selectors. Faster than read_page for known page layouts. Each field pulls either textContent (default), an attribute, or innerHTML.",

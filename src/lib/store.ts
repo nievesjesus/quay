@@ -30,6 +30,12 @@ export const DEFAULT_SETTINGS: Settings = {
   maxAutonomousSteps: 16,
   toolWhitelist: [],
   planFirst: false,
+  webSearch: {
+    mode: "off",
+    tavilyApiKey: "",
+    ollamaApiKey: "",
+    maxResults: 5,
+  },
 };
 
 interface StoreState {

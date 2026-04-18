@@ -14,6 +14,7 @@ import { providers, LOCAL_PROVIDERS } from "@/lib/providers";
 import { enrichPricing } from "@/lib/providers/pricing";
 import { newId } from "@/lib/providers/types";
 import { TOOL_SCHEMAS, WRITING_TOOLS } from "@/lib/tools/schemas";
+import { resolveWebSearchSource } from "@/lib/tools/search";
 import { recordUsage } from "@/lib/usage/tracker";
 import { compactMessages, shouldCompact, totalTokens } from "@/lib/context/compact";
 import { memorySystemSnippet } from "@/lib/context/memory";
@@ -157,7 +158,14 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
   await opts.onMessage(userMsg, sessionId);
 
   const memSnippet = await memorySystemSnippet(sessionId);
-  const system = `${SYSTEM_BASE}\n\nSession title: ${session.title}\nSession id: ${session.id}${memSnippet}`;
+  const wsHintSource = resolveWebSearchSource(settings.webSearch, activeId);
+  const wsHint =
+    wsHintSource.kind === "none"
+      ? ""
+      : wsHintSource.kind === "native-anthropic" || wsHintSource.kind === "native-gemini"
+        ? "\n\nWeb search is available natively — use it for questions that need current information not on the page."
+        : "\n\nWeb search is available via the web_search tool — use it for questions that need current information not on the page.";
+  const system = `${SYSTEM_BASE}\n\nSession title: ${session.title}\nSession id: ${session.id}${memSnippet}${wsHint}`;
 
   try {
   // --- Plan-first phase ---
@@ -231,12 +239,28 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
       messages = compacted;
     }
 
+    const wsSource = resolveWebSearchSource(settings.webSearch, activeId);
+    const exposeClientWebSearch =
+      wsSource.kind === "tavily" || wsSource.kind === "ollama";
+    const nativeWebSearch =
+      wsSource.kind === "native-anthropic"
+        ? "anthropic"
+        : wsSource.kind === "native-gemini"
+          ? "gemini"
+          : undefined;
+    const toolList = settings.autonomous
+      ? exposeClientWebSearch
+        ? TOOL_SCHEMAS
+        : TOOL_SCHEMAS.filter((t) => t.name !== "web_search")
+      : undefined;
+
     const res = await provider.chat(cfg.apiKey, {
       model: cfg.model,
       system,
       messages,
-      tools: settings.autonomous ? TOOL_SCHEMAS : undefined,
+      tools: toolList,
       signal,
+      nativeWebSearch,
     });
     await recordUsage(activeId as ProviderId, modelInfo, res.usage.inputTokens, res.usage.outputTokens, sessionId);
     await opts.onUsage();

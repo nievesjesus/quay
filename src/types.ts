@@ -88,6 +88,15 @@ export interface Recipe {
   lastRunError?: string;
 }
 
+export type WebSearchMode = "off" | "auto" | "tavily";
+
+export interface WebSearchConfig {
+  mode: WebSearchMode;
+  tavilyApiKey: string;
+  ollamaApiKey: string;
+  maxResults: number;
+}
+
 export interface Settings {
   providers: Partial<Record<ProviderId, ProviderConfig>>;
   activeProvider: ProviderId | null;
@@ -97,6 +106,7 @@ export interface Settings {
   maxAutonomousSteps: number;
   toolWhitelist: string[];
   planFirst: boolean;
+  webSearch: WebSearchConfig;
 }
 
 export interface ToolSchema {

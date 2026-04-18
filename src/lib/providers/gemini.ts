@@ -67,17 +67,20 @@ export const gemini: Provider = {
       },
     };
     if (req.system) body.systemInstruction = { parts: [{ text: req.system }] };
+    const toolGroups: Array<Record<string, unknown>> = [];
     if (req.tools?.length) {
-      body.tools = [
-        {
-          functionDeclarations: req.tools.map((t) => ({
-            name: t.name,
-            description: t.description,
-            parameters: t.parameters,
-          })),
-        },
-      ];
+      toolGroups.push({
+        functionDeclarations: req.tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        })),
+      });
     }
+    if (req.nativeWebSearch === "gemini") {
+      toolGroups.push({ google_search: {} });
+    }
+    if (toolGroups.length) body.tools = toolGroups;
     const url = `${BASE}/models/${encodeURIComponent(req.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
       method: "POST",

@@ -65,13 +65,24 @@ export const anthropic: Provider = {
       messages: toAnthropicMessages(req.messages),
     };
     if (req.system) body.system = req.system;
+    const toolList: Array<Record<string, unknown>> = [];
     if (req.tools?.length) {
-      body.tools = req.tools.map((t) => ({
-        name: t.name,
-        description: t.description,
-        input_schema: t.parameters,
-      }));
+      for (const t of req.tools) {
+        toolList.push({
+          name: t.name,
+          description: t.description,
+          input_schema: t.parameters,
+        });
+      }
     }
+    if (req.nativeWebSearch === "anthropic") {
+      toolList.push({
+        type: "web_search_20250305",
+        name: "web_search",
+        max_uses: req.nativeWebSearchMaxUses ?? 5,
+      });
+    }
+    if (toolList.length) body.tools = toolList;
     const res = await fetch(`${BASE}/messages`, {
       method: "POST",
       headers: {

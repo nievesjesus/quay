@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useStore, useActiveSession, useActiveMemory } from "@/lib/store";
 import { providerLabels, LOCAL_PROVIDERS, OLLAMA_DEFAULT_BASE } from "@/lib/providers";
 import { listModels } from "@/sidepanel/agent";
-import type { ProviderId } from "@/types";
+import type { ProviderId, WebSearchMode } from "@/types";
+import { resolveWebSearchSource } from "@/lib/tools/search";
 import { deleteMemory } from "@/lib/context/memory";
 import UsagePanel from "./UsagePanel";
 
@@ -124,6 +125,22 @@ export default function Settings() {
   const setOpt = async <K extends keyof typeof settings>(key: K, val: (typeof settings)[K]) => {
     await saveSettings({ ...settings, [key]: val });
   };
+
+  const ws = settings.webSearch;
+  const setWs = async (patch: Partial<typeof ws>) => {
+    await saveSettings({ ...settings, webSearch: { ...ws, ...patch } });
+  };
+  const wsResolved = resolveWebSearchSource(ws, settings.activeProvider);
+  const wsDescription =
+    wsResolved.kind === "none"
+      ? `Off — ${wsResolved.reason}`
+      : wsResolved.kind === "native-anthropic"
+        ? "Anthropic will run web searches natively for this turn."
+        : wsResolved.kind === "native-gemini"
+          ? "Gemini will ground answers with Google Search natively."
+          : wsResolved.kind === "ollama"
+            ? "Ollama Cloud (ollama.com/api/web_search) will serve queries."
+            : "Tavily will serve queries.";
 
   return (
     <div className="settings">
@@ -310,6 +327,63 @@ export default function Settings() {
           />
           <span className="hint">{Math.round(settings.autoCompactThreshold * 100)}%</span>
         </div>
+      </section>
+
+      <section>
+        <h3>Web search</h3>
+        <div className="row">
+          <label>Mode</label>
+          <select
+            value={ws.mode}
+            onChange={(e) => setWs({ mode: e.target.value as WebSearchMode })}
+          >
+            <option value="off">Off</option>
+            <option value="auto">Auto (native when available)</option>
+            <option value="tavily">Always Tavily (override)</option>
+          </select>
+        </div>
+        <p className="hint">{wsDescription}</p>
+        {ws.mode !== "off" ? (
+          <>
+            <div className="row">
+              <label>Tavily API key</label>
+              <input
+                type="password"
+                placeholder="tvly-…"
+                value={ws.tavilyApiKey}
+                onChange={(e) => setWs({ tavilyApiKey: e.target.value })}
+              />
+            </div>
+            {ws.mode === "auto" ? (
+              <div className="row">
+                <label>Ollama Cloud key</label>
+                <input
+                  type="password"
+                  placeholder="Needed only when your active provider is Ollama"
+                  value={ws.ollamaApiKey}
+                  onChange={(e) => setWs({ ollamaApiKey: e.target.value })}
+                />
+              </div>
+            ) : null}
+            <div className="row">
+              <label>Max results</label>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={ws.maxResults}
+                onChange={(e) =>
+                  setWs({
+                    maxResults: Math.min(
+                      10,
+                      Math.max(1, Number(e.target.value) || 5),
+                    ),
+                  })
+                }
+              />
+            </div>
+          </>
+        ) : null}
       </section>
 
       <section>

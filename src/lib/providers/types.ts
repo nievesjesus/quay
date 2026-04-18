@@ -8,6 +8,8 @@ export interface ChatRequest {
   maxTokens?: number;
   temperature?: number;
   signal?: AbortSignal;
+  nativeWebSearch?: "anthropic" | "gemini";
+  nativeWebSearchMaxUses?: number;
 }
 
 export interface ChatResponse {
