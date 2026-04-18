@@ -18,6 +18,7 @@ export interface ModelInfo {
   contextWindow?: number;
   inputCostPer1M?: number;
   outputCostPer1M?: number;
+  supportsVision?: boolean;
 }
 
 export type Role = "system" | "user" | "assistant" | "tool";
@@ -33,6 +34,7 @@ export interface ToolResult {
   name: string;
   content: string;
   isError?: boolean;
+  image?: string;
 }
 
 export interface ChatMessage {
@@ -106,6 +108,7 @@ export interface Settings {
   maxAutonomousSteps: number;
   toolWhitelist: string[];
   planFirst: boolean;
+  visionMode: boolean;
   webSearch: WebSearchConfig;
 }
 

@@ -14,6 +14,18 @@ function toOaiMessages(messages: ChatMessage[], system?: string) {
         tool_call_id: m.toolResult.toolCallId,
         content: m.toolResult.content,
       });
+      if (m.toolResult.image) {
+        out.push({
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Screenshot attached from the previous tool call:",
+            },
+            { type: "image_url", image_url: { url: m.toolResult.image } },
+          ],
+        });
+      }
     } else if (m.role === "assistant" && m.toolCalls?.length) {
       out.push({
         role: "assistant",
@@ -44,6 +56,7 @@ export const openrouter: Provider = {
         name?: string;
         context_length?: number;
         pricing?: { prompt?: string; completion?: string };
+        architecture?: { input_modalities?: string[]; modality?: string };
       }>;
     };
     return data.data.map<ModelInfo>((m) => ({
@@ -54,6 +67,9 @@ export const openrouter: Provider = {
       outputCostPer1M: m.pricing?.completion
         ? parseFloat(m.pricing.completion) * 1_000_000
         : undefined,
+      supportsVision:
+        m.architecture?.input_modalities?.includes("image") ??
+        /image|vision|->text/.test(m.architecture?.modality ?? ""),
     }));
   },
   async chat(apiKey, req: ChatRequest): Promise<ChatResponse> {

@@ -78,6 +78,26 @@ export function getRecordingBuffer(): RecipeStep[] {
   return recordingBuffer ? [...recordingBuffer] : [];
 }
 
+async function stripOlderScreenshotImages(sessionId: string): Promise<void> {
+  const store = useStore.getState();
+  const messages = store.getMessagesFor(sessionId);
+  let changed = false;
+  const next = messages.map((m) => {
+    if (m.role !== "tool" || !m.toolResult?.image) return m;
+    changed = true;
+    const ts = new Date(m.createdAt).toISOString();
+    return {
+      ...m,
+      toolResult: {
+        ...m.toolResult,
+        image: undefined,
+        content: `[screenshot @ ${ts} — image no longer attached to save tokens]`,
+      },
+    } satisfies ChatMessage;
+  });
+  if (changed) await store.setMessages(next, sessionId);
+}
+
 function pushRecordingStep(call: ToolCall, result: ToolResult): void {
   if (!recordingBuffer) return;
   let selector: string | undefined;
@@ -165,7 +185,11 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
       : wsHintSource.kind === "native-anthropic" || wsHintSource.kind === "native-gemini"
         ? "\n\nWeb search is available natively — use it for questions that need current information not on the page."
         : "\n\nWeb search is available via the web_search tool — use it for questions that need current information not on the page.";
-  const system = `${SYSTEM_BASE}\n\nSession title: ${session.title}\nSession id: ${session.id}${memSnippet}${wsHint}`;
+  const visionHint =
+    settings.visionMode && modelInfo?.supportsVision
+      ? "\n\n# Vision mode\nScreenshots you take are attached to the next turn as images; you can visually inspect the page. Use the observe → act → verify loop: call screenshot to check page state when the DOM is ambiguous, take the action, then screenshot again to confirm. Only the most recent screenshot stays attached — earlier ones are replaced with a placeholder to save tokens, so reason while the image is fresh. Still prefer read_page / list_clickables for text-heavy or precisely-indexed interactions."
+      : "";
+  const system = `${SYSTEM_BASE}\n\nSession title: ${session.title}\nSession id: ${session.id}${memSnippet}${wsHint}${visionHint}`;
 
   try {
   // --- Plan-first phase ---
@@ -309,7 +333,7 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
 
     for (const call of calls) {
       throwIfAborted();
-      const exec = await bg<{ content: string; isError: boolean }>({
+      const exec = await bg<{ content: string; isError: boolean; image?: string }>({
         type: "EXEC_TOOL",
         call,
         sessionId,
@@ -320,6 +344,7 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
         content: exec.content,
         isError: exec.isError,
       };
+      if (exec.image) result.image = exec.image;
       const toolMsg: ChatMessage = {
         id: newId(),
         role: "tool",
@@ -327,6 +352,7 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
         toolResult: result,
         createdAt: Date.now(),
       };
+      if (exec.image) await stripOlderScreenshotImages(sessionId);
       await opts.onMessage(toolMsg, sessionId);
 
       if (!exec.isError) pushRecordingStep(call, result);
