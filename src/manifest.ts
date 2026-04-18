@@ -6,8 +6,20 @@ export default defineManifest({
   version: "0.1.0",
   description: "Your AI sidekick in the browser. Ask about any page, let it browse for you, and keep each task in its own tidy tab group.",
   minimum_chrome_version: "116",
+  icons: {
+    "16": "assets/icons/icon-16.png",
+    "32": "assets/icons/icon-32.png",
+    "48": "assets/icons/icon-48.png",
+    "128": "assets/icons/icon-128.png",
+  },
   action: {
     default_title: "Open Quay",
+    default_icon: {
+      "16": "assets/icons/icon-16.png",
+      "32": "assets/icons/icon-32.png",
+      "48": "assets/icons/icon-48.png",
+      "128": "assets/icons/icon-128.png",
+    },
   },
   background: {
     service_worker: "src/background/index.ts",

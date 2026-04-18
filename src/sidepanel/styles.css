@@ -1,27 +1,29 @@
 :root {
   color-scheme: dark;
-  /* Frame */
-  --primary: #d4e7c5;
-  --primary-strong: #7ea96b;
-  --primary-soft: rgba(126, 169, 107, 0.15);
+  /* Frame — Quay brand: exact colors from assets/logo.svg */
+  --primary: #d5ebed;
+  --primary-strong: #6bb8b7;
+  --primary-soft: rgba(107, 184, 183, 0.15);
   /* Panel */
-  --bg: #1a1a1a;
-  --panel: #202020;
-  --panel-2: #262626;
-  --panel-3: #2e2e2e;
+  --bg: #162428;
+  --panel: #1c2c30;
+  --panel-2: #223338;
+  --panel-3: #2b3e44;
   --text: #ededed;
-  --muted: #9a9a9a;
-  --subtle: #6a6a6a;
-  --border: #2a2a2a;
-  --border-strong: #383838;
+  --muted: #9db0b4;
+  --subtle: #6a7d81;
+  --border: #263a3f;
+  --border-strong: #33484e;
   /* Semantic */
-  --ok: #86c36f;
+  --ok: #6fc3a0;
   --warn: #d4a24a;
   --err: #d87373;
   /* Accents (derived from primary for consistency) */
   --accent: var(--primary-strong);
-  --accent-2: #5a8449;
+  --accent-2: #225566;
   --accent-soft: var(--primary-soft);
+  /* Dark text placed on light-accent surfaces (deep teal, matches logo wordmark) */
+  --on-accent: #0b1f27;
   --radius: 10px;
   --radius-sm: 6px;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -70,7 +72,7 @@ body {
   width: 16px; height: 16px; border-radius: 4px;
   background: var(--primary);
   display: inline-flex; align-items: center; justify-content: center;
-  color: #0f1a08; font-size: 10px; font-weight: 800;
+  color: var(--on-accent); font-size: 10px; font-weight: 800;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: -0.02em;
 }
@@ -299,7 +301,7 @@ body {
   margin-left: 5px;
   padding: 0 5px;
   background: var(--accent);
-  color: #0f1a08;
+  color: var(--on-accent);
   border-radius: 8px;
   font-size: 10px;
   font-weight: 700;
@@ -694,7 +696,7 @@ body {
 }
 .btn-primary {
   background: var(--accent);
-  color: #0f1a08; border: none;
+  color: var(--on-accent); border: none;
   font-weight: 600;
 }
 .btn-primary:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 90%, white); }
@@ -717,7 +719,7 @@ body {
   width: 30px; height: 30px;
   border-radius: 50%;
   background: var(--accent);
-  color: #0f1a08;
+  color: var(--on-accent);
   border: none;
   cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo-horizontal.svg" alt="Quay" width="420" />
+</p>
+
 # Quay
 
 > Your AI, docked at the side panel. An open-source Chrome extension for autonomous browsing with multi-provider LLM support and per-tab-group sessions.
