@@ -55,10 +55,26 @@ export default function Chat() {
   } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const pendingInput = useStore((s) => s.pendingInput);
+  const setPendingInput = useStore((s) => s.setPendingInput);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [messages.length]);
+
+  useEffect(() => {
+    if (!pendingInput) return;
+    setInput((prev) => (prev ? `${prev}\n\n${pendingInput}` : pendingInput));
+    setPendingInput(null);
+    queueMicrotask(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [pendingInput, setPendingInput]);
 
   const providerReady =
     !!settings.activeProvider &&
@@ -234,6 +250,7 @@ export default function Chat() {
       <div className="composer">
         <div className="composer-inner">
           <textarea
+            ref={textareaRef}
             placeholder={
               !providerReady
                 ? "Configure a provider in Settings →"

@@ -21,6 +21,36 @@ import {
 import { runMigration } from "@/lib/migration";
 
 const SIDE_PANEL_PATH = "src/sidepanel/index.html";
+const PENDING_SEED_KEY = "quay.pendingSeed";
+
+const MENU = {
+  selection: "quay-ask-selection",
+  page: "quay-ask-page",
+  link: "quay-ask-link",
+} as const;
+
+async function registerContextMenus(): Promise<void> {
+  await chrome.contextMenus.removeAll();
+  const patterns = ["http://*/*", "https://*/*", "file:///*"];
+  chrome.contextMenus.create({
+    id: MENU.selection,
+    title: 'Ask Quay about "%s"',
+    contexts: ["selection"],
+    documentUrlPatterns: patterns,
+  });
+  chrome.contextMenus.create({
+    id: MENU.page,
+    title: "Ask Quay about this page",
+    contexts: ["page"],
+    documentUrlPatterns: patterns,
+  });
+  chrome.contextMenus.create({
+    id: MENU.link,
+    title: "Ask Quay about this link",
+    contexts: ["link"],
+    targetUrlPatterns: patterns,
+  });
+}
 
 chrome.runtime.onInstalled.addListener(async () => {
   try {
@@ -30,6 +60,7 @@ chrome.runtime.onInstalled.addListener(async () => {
       enabled: false,
     });
     await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+    await registerContextMenus();
     await rehydrateAlarms();
   } catch (err) {
     console.error("onInstalled setup:", err);
@@ -39,24 +70,57 @@ chrome.runtime.onInstalled.addListener(async () => {
 chrome.runtime.onStartup.addListener(async () => {
   try {
     await runMigration();
+    await registerContextMenus();
     await rehydrateAlarms();
   } catch (err) {
     console.warn("onStartup setup failed:", err);
   }
 });
 
-chrome.action.onClicked.addListener((tab) => {
-  if (!tab.id || !tab.windowId) return;
+function openPanelForTab(tabId: number, windowId: number): void {
   // Fire-and-forget: Chrome queues setOptions before open internally, but we
   // MUST NOT await between the user gesture and sidePanel.open().
   chrome.sidePanel.setOptions({
-    tabId: tab.id,
+    tabId,
     path: SIDE_PANEL_PATH,
     enabled: true,
   });
-  chrome.sidePanel.open({ tabId: tab.id }).catch(() => {
-    chrome.sidePanel.open({ windowId: tab.windowId! }).catch(console.error);
+  chrome.sidePanel.open({ tabId }).catch(() => {
+    chrome.sidePanel.open({ windowId }).catch(console.error);
   });
+}
+
+chrome.action.onClicked.addListener((tab) => {
+  if (!tab.id || !tab.windowId) return;
+  openPanelForTab(tab.id, tab.windowId);
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (!tab?.id || !tab.windowId) return;
+  const id = info.menuItemId;
+  let seed: string | null = null;
+  if (id === MENU.selection && info.selectionText) {
+    const src = info.pageUrl ?? tab.url ?? "";
+    const quoted = info.selectionText
+      .trim()
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n");
+    seed = `${src ? `From ${src}:\n\n` : ""}${quoted}\n\n`;
+  } else if (id === MENU.page) {
+    const title = tab.title?.trim();
+    const url = tab.url ?? "";
+    seed = `About this page${title ? ` — ${title}` : ""}${url ? `\n${url}` : ""}\n\n`;
+  } else if (id === MENU.link && info.linkUrl) {
+    seed = `About this link: ${info.linkUrl}\n\n`;
+  }
+  if (!seed) return;
+
+  // Stash first, then open — the panel consumes the seed on mount/storage-change.
+  chrome.storage.session
+    .set({ [PENDING_SEED_KEY]: { text: seed, tabId: tab.id, at: Date.now() } })
+    .catch((err) => console.warn("stash seed failed:", err));
+  openPanelForTab(tab.id, tab.windowId);
 });
 
 chrome.runtime.onMessage.addListener((message: BgRequest, _sender, sendResponse) => {

@@ -4,7 +4,7 @@ export default defineManifest({
   manifest_version: 3,
   name: "Quay",
   version: "0.1.0",
-  description: "Your AI sidekick in the browser. Ask about any page, let it browse for you, and keep each task in its own tidy tab group.",
+  description: "Chat with the current page or let it browse for you. Bring your own key — OpenAI, Anthropic, Gemini — or go local with Ollama.",
   minimum_chrome_version: "116",
   icons: {
     "16": "assets/icons/icon-16.png",
@@ -37,6 +37,7 @@ export default defineManifest({
     "activeTab",
     "alarms",
     "notifications",
+    "contextMenus",
   ],
   host_permissions: [
     "<all_urls>",

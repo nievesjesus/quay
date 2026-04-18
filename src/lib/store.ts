@@ -44,11 +44,13 @@ interface StoreState {
   recording: boolean;
   running: boolean;
   pendingApproval: { callIds: string[] } | null;
+  pendingInput: string | null;
 
   hydrate(): Promise<void>;
   saveSettings(next: Settings): Promise<void>;
   setActiveSession(id: string | null): Promise<void>;
   refreshMemory(sessionId: string): Promise<void>;
+  setPendingInput(v: string | null): void;
 
   getActiveMessages(): ChatMessage[];
   getMessagesFor(sessionId: string): ChatMessage[];
@@ -75,6 +77,7 @@ export const useStore = create<StoreState>((set, get) => ({
   recording: false,
   running: false,
   pendingApproval: null,
+  pendingInput: null,
 
   async hydrate() {
     await runMigration();
@@ -190,6 +193,7 @@ export const useStore = create<StoreState>((set, get) => ({
   setRecording(v) { set({ recording: v }); },
   setUsage(u) { set({ usage: u }); },
   setPendingApproval(v) { set({ pendingApproval: v }); },
+  setPendingInput(v) { set({ pendingInput: v }); },
 }));
 
 function buildMemoryListMap(raw: unknown): Record<string, MemoryEntry[]> {
