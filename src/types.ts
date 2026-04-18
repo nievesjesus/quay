@@ -137,6 +137,7 @@ export type BgRequest =
   | { type: "LIST_SESSIONS" }
   | { type: "GET_SESSION_FOR_TAB"; tabId: number }
   | { type: "CREATE_SESSION"; tabId: number; title?: string }
+  | { type: "CREATE_FRESH_SESSION"; tabId: number; title?: string }
   | { type: "CLOSE_SESSION"; sessionId: string }
   | { type: "RENAME_SESSION"; sessionId: string; title: string }
   | { type: "RESOLVE_ACTIVE_SESSION" };

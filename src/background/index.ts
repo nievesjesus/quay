@@ -2,6 +2,7 @@ import type { BgRequest, BgResponse } from "@/types";
 import { executeTool } from "@/lib/tools/executor";
 import {
   closeSession,
+  createFreshSessionFromTab,
   createSessionFromTab,
   disablePanelForTab,
   findSessionForTab,
@@ -142,6 +143,10 @@ chrome.runtime.onMessage.addListener((message: BgRequest, _sender, sendResponse)
         }
         case "CREATE_SESSION": {
           const s = await createSessionFromTab(message.tabId, message.title);
+          return { ok: true, result: s };
+        }
+        case "CREATE_FRESH_SESSION": {
+          const s = await createFreshSessionFromTab(message.tabId, message.title);
           return { ok: true, result: s };
         }
         case "CLOSE_SESSION": {

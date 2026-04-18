@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useStore, useActiveSession } from "@/lib/store";
 import {
   closeSession,
-  createSessionFromActiveTab,
+  createFreshSessionFromActiveTab,
   renameSession,
 } from "@/sidepanel/agent";
 
@@ -29,7 +29,7 @@ export default function Header({ tab, onTab }: Props) {
   const onNewSession = async () => {
     setBusy(true);
     try {
-      const s = await createSessionFromActiveTab();
+      const s = await createFreshSessionFromActiveTab();
       await setActiveSession(s.id);
       setOpen(false);
     } finally {

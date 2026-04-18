@@ -418,6 +418,12 @@ export async function createSessionFromActiveTab(): Promise<Session> {
   return bg<Session>({ type: "CREATE_SESSION", tabId: tab.id });
 }
 
+export async function createFreshSessionFromActiveTab(): Promise<Session> {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab?.id) throw new Error("No active tab");
+  return bg<Session>({ type: "CREATE_FRESH_SESSION", tabId: tab.id });
+}
+
 export async function closeSession(sessionId: string): Promise<void> {
   await bg({ type: "CLOSE_SESSION", sessionId });
 }
