@@ -115,6 +115,39 @@ body {
 .session-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-chevron { color: var(--subtle); font-size: 9px; }
 
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  font: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.icon-btn-glyph {
+  display: block;
+  font-size: 13px;
+  line-height: 1;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transform: translateY(-0.5px);
+}
+.icon-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+}
+.icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.icon-btn-danger .icon-btn-glyph { font-size: 10px; transform: none; }
+.icon-btn-danger:hover:not(:disabled) {
+  color: var(--err);
+  border-color: color-mix(in oklab, var(--err) 45%, var(--border));
+  background: color-mix(in oklab, var(--err) 10%, transparent);
+}
+
 .session-menu {
   position: absolute;
   top: 100%;

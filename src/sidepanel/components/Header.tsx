@@ -73,6 +73,15 @@ export default function Header({ tab, onTab }: Props) {
           </span>
           <span className="session-chevron">▾</span>
         </button>
+        <button
+          className="icon-btn"
+          onClick={onNewSession}
+          disabled={busy}
+          title="New session on this tab"
+          aria-label="New session on this tab"
+        >
+          <span className="icon-btn-glyph">{busy ? "…" : "+"}</span>
+        </button>
       </div>
 
       <nav className="tabs">
@@ -82,6 +91,16 @@ export default function Header({ tab, onTab }: Props) {
         <button className={tab === "settings" ? "tab on" : "tab"} onClick={() => onTab("settings")}>
           Settings
         </button>
+        {activeSession ? (
+          <button
+            className="icon-btn icon-btn-danger"
+            onClick={() => onClose(activeSession.id)}
+            title="Close current session"
+            aria-label="Close current session"
+          >
+            <span className="icon-btn-glyph">✕</span>
+          </button>
+        ) : null}
       </nav>
 
       {open ? (

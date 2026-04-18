@@ -11,12 +11,14 @@ export default function App() {
   const setActiveSession = useStore((s) => s.setActiveSession);
   const settings = useStore((s) => s.settings);
   const [tab, setTab] = useState<"chat" | "settings">("chat");
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     (async () => {
       await hydrate();
       const s = await resolveActiveSession();
       if (s) await setActiveSession(s.id);
+      setHydrated(true);
     })();
   }, [hydrate, setActiveSession]);
 
@@ -56,8 +58,8 @@ export default function App() {
     !settings.providers[settings.activeProvider]?.model;
 
   useEffect(() => {
-    if (activeProviderMissing) setTab("settings");
-  }, [activeProviderMissing]);
+    if (hydrated && activeProviderMissing) setTab("settings");
+  }, [hydrated, activeProviderMissing]);
 
   return (
     <div className="app">

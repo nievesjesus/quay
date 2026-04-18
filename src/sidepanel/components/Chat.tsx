@@ -201,11 +201,6 @@ export default function Chat() {
         <button className="btn-ghost" disabled={running || !messages.length} onClick={() => clearMessages()}>
           Clear
         </button>
-        {running ? (
-          <button className="btn-stop" onClick={onStop} title="Stop the running turn">
-            ■
-          </button>
-        ) : null}
       </div>
 
       <SensitiveBanner />
@@ -260,7 +255,9 @@ export default function Chat() {
             </div>
             {running ? (
               <button className="btn-stop" onClick={onStop} title="Stop">
-                ■
+                <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden>
+                  <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />
+                </svg>
               </button>
             ) : (
               <button
@@ -269,7 +266,16 @@ export default function Chat() {
                 disabled={!canSend}
                 title="Send"
               >
-                ↑
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden>
+                  <path
+                    d="M12 4 L12 20 M5 11 L12 4 L19 11"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
               </button>
             )}
           </div>
