@@ -770,7 +770,25 @@ body {
   color: var(--muted);
   border-color: var(--border);
 }
-.pill-icon { font-size: 13px; line-height: 1; }
+.pill-icon {
+  font-size: 13px;
+  line-height: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pill-icon svg { display: block; }
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-icon svg { display: block; flex-shrink: 0; }
+.btn-ghost.recording svg { animation: rec-pulse 1.4s ease-in-out infinite; }
+@keyframes rec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
 
 .error {
   color: var(--err);

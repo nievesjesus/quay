@@ -1,4 +1,5 @@
 import { useStore } from "@/lib/store";
+import { IconClipboardList, IconChevronsRight } from "./Icons";
 
 export default function PlanFirstToggle() {
   const settings = useStore((s) => s.settings);
@@ -13,12 +14,14 @@ export default function PlanFirstToggle() {
       onClick={toggle}
       title={
         on
-          ? "Proposes a short plan and waits for your approval before running tools"
-          : "Runs tools immediately without a plan step"
+          ? "Quay drafts a short plan and waits for your approval before running any tool."
+          : "Quay jumps straight to action without outlining a plan first."
       }
     >
-      <span className="pill-icon">{on ? "📋" : "➤"}</span>
-      <span>{on ? "Plan first" : "No plan"}</span>
+      <span className="pill-icon">
+        {on ? <IconClipboardList /> : <IconChevronsRight />}
+      </span>
+      <span>{on ? "Plan first" : "Skip plan"}</span>
     </button>
   );
 }

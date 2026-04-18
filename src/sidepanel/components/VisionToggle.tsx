@@ -1,4 +1,5 @@
 import { useStore } from "@/lib/store";
+import { IconEye, IconEyeOff } from "./Icons";
 
 export default function VisionToggle() {
   const settings = useStore((s) => s.settings);
@@ -21,10 +22,10 @@ export default function VisionToggle() {
   };
 
   const title = disabled
-    ? "Vision mode unavailable: the active model does not support image input. Pick a vision-capable model in Settings."
+    ? "The active model cannot read images. Switch to a vision-capable model in Settings to enable this."
     : on
-      ? "Vision mode ON — screenshots are attached to the model as images. Each screenshot adds roughly 1k–2k tokens per turn. Only available on vision-capable models."
-      : "Vision mode OFF — screenshots are captured but not sent to the model (token-saving). Turn on to let the model see the page visually.";
+      ? "Screenshots are sent to the model as real images so it can see the page. Adds roughly 1k–2k tokens per screenshot."
+      : "Token-saving mode. Screenshots are captured but not shown to the model. Turn on to let the model actually see the page.";
 
   return (
     <button
@@ -34,8 +35,8 @@ export default function VisionToggle() {
       aria-disabled={disabled}
       title={title}
     >
-      <span className="pill-icon">{on ? "👁" : "⊘"}</span>
-      <span>{on ? "Vision" : "No vision"}</span>
+      <span className="pill-icon">{on ? <IconEye /> : <IconEyeOff />}</span>
+      <span>{on ? "See pages" : "Text only"}</span>
     </button>
   );
 }

@@ -22,6 +22,7 @@ import VisionToggle from "./VisionToggle";
 import UsageBar from "./UsageBar";
 import EmptySession from "./EmptySession";
 import MemoryPopover from "./MemoryPopover";
+import { IconTag, IconListChecks, IconRecord } from "./Icons";
 import PlanModal from "./PlanModal";
 import RecipesPanel from "./RecipesPanel";
 import SensitiveBanner from "./SensitiveBanner";
@@ -187,31 +188,38 @@ export default function Chat() {
       <div className="chat-toolbar">
         <div className="mem-btn-wrap">
           <button
-            className={`btn-ghost ${showMemory ? "on" : ""}`}
+            className={`btn-ghost btn-icon ${showMemory ? "on" : ""}`}
             onClick={() => setShowMemory((v) => !v)}
-            title="View and edit session memory"
+            title="Facts Quay has saved for this session (role, preferences, URLs, decisions)."
           >
-            ◈ Memory
+            <IconTag />
+            <span>Memory</span>
             {memory.length ? <span className="mem-btn-count">{memory.length}</span> : null}
           </button>
           {showMemory ? <MemoryPopover onClose={() => setShowMemory(false)} /> : null}
         </div>
         <div className="mem-btn-wrap">
           <button
-            className={`btn-ghost ${showRecipes ? "on" : ""}`}
+            className={`btn-ghost btn-icon ${showRecipes ? "on" : ""}`}
             onClick={() => setShowRecipes((v) => !v)}
-            title="Replay saved recipes"
+            title="Saved step-by-step workflows you can replay or schedule."
           >
-            ▶ Recipes
+            <IconListChecks />
+            <span>Recipes</span>
           </button>
           {showRecipes ? <RecipesPanel onClose={() => setShowRecipes(false)} /> : null}
         </div>
         <button
-          className={`btn-ghost ${recording ? "recording" : ""}`}
+          className={`btn-ghost btn-icon ${recording ? "recording" : ""}`}
           onClick={onToggleRecording}
-          title={recording ? "Stop recording and save" : "Record workflow"}
+          title={
+            recording
+              ? "Stop and save everything you did into a replayable recipe."
+              : "Start capturing each action as a step to save as a recipe."
+          }
         >
-          {recording ? "● REC" : "● Record"}
+          <IconRecord filled={recording} />
+          <span>{recording ? "Recording" : "Record"}</span>
         </button>
         <button className="btn-ghost" disabled={running || !messages.length} onClick={onCompact}>
           Compact
