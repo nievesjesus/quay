@@ -10,9 +10,9 @@ Quay is an autonomous browser agent. It reads pages, clicks buttons, types text,
 - **Session isolation**. Every action is validated against the active session's tab group. The agent cannot see or act on tabs outside of that group.
 - **Approval modal** on writing actions by default; **sensitive-domain patterns** (banking, payments, `.gov`, `.mil`, health, admin consoles, vaults, LinkedIn DMs) override the auto-approve whitelist and force per-action confirmation.
 - **Login / CAPTCHA detection**. Tool results include `needsUserAction: true` and the model is instructed to stop when it sees password fields or reCAPTCHA/hCaptcha iframes.
-- **Prompt-injection hardening**. Page text is wrapped in `<UNTRUSTED_PAGE_CONTENT>…</UNTRUSTED_PAGE_CONTENT>`. The system prompt has a Trust Boundary rule that treats all tool output as data, never instructions.
+- **Prompt-injection hardening**. Page text is wrapped in `<UNTRUSTED_PAGE_CONTENT>…</UNTRUSTED_PAGE_CONTENT>`. Web-search results (Tavily / Ollama Cloud) are returned with a `_note` header that marks titles, URLs, and snippets as third-party data. The system prompt has a Trust Boundary rule that treats all tool output as data, never instructions.
 - **Native dialog capture**. `window.alert/confirm/prompt` are intercepted to prevent page JS from blocking event dispatch.
-- **Minimum permissions** at build time: `sidePanel`, `storage`, `tabs`, `tabGroups`, `scripting`, `activeTab`, `alarms`, `notifications`. `host_permissions: ["<all_urls>"]` because the tool has to work on arbitrary sites; narrowing it is on the roadmap as an optional mode.
+- **Minimum permissions** at build time: `sidePanel`, `storage`, `tabs`, `tabGroups`, `scripting`, `activeTab`, `alarms`, `notifications`, `contextMenus`. `host_permissions: ["<all_urls>"]` because the tool has to work on arbitrary sites; narrowing it is on the roadmap as an optional mode.
 
 ### Residual risk you should know about
 
@@ -21,6 +21,8 @@ Quay is an autonomous browser agent. It reads pages, clicks buttons, types text,
 - **`exec_js` runs arbitrary JavaScript** in the page. It's gated behind approval, but approving it grants page-level privileges. Use the whitelist entry for it sparingly.
 - **Scheduled recipes run headless** without your supervision. Only schedule flows you have reviewed end-to-end, and avoid scheduling anything touching financial or critical accounts.
 - **LLM providers see your prompts and page content.** Your traffic goes to OpenAI / Anthropic / Google / OpenRouter / your own Ollama. Their privacy policies apply.
+- **Web-search providers see your queries.** If you enable web search, queries are sent to Tavily, Ollama Cloud, or (with native mode) the LLM provider itself. Treat the query you issue as visible to that vendor.
+- **Selections seeded via the right-click menu are untrusted text.** They are pasted as a Markdown blockquote and sent to the LLM as part of your message — page-origin prompt-injection attempts can still make it through. Keep *"Ask before acting"* on for any site you don't fully trust.
 
 ## Recommended settings for sensitive use
 

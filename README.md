@@ -66,9 +66,27 @@ The name comes from *quay* — a dock where ships stop to load and unload. The s
 - **Side panel chat** powered by the native `chrome.sidePanel` API — no floating widgets.
 - **Multi-provider, BYO-key**: OpenAI, Anthropic, Gemini, OpenRouter, and **Ollama (local)**.
 - **Live model list**: paste your API key and click *Fetch models* — Quay queries the provider and populates the dropdown (model IDs, context windows, pricing when available).
-- **Per-message token and cost counts** inline, plus an aggregated status bar.
+- **Searchable model picker**: type to filter across the full model list; large catalogs (OpenRouter's hundreds of models) remain usable.
+- **Pricing card in Settings**: the selected model's input/output price per 1M tokens is shown inline; local Ollama models are labelled *Free*.
+- **Per-message token and cost counts** inline, plus an aggregated status bar. Built-in pricing tables cover all cloud providers, so cost is tracked even when the models endpoint doesn't return prices.
 - **Streaming-free, abort-anytime**: a Stop button cancels the in-flight HTTP request and breaks out of the agent loop mid-turn.
 - **Markdown rendering** with GitHub-Flavored Markdown (tables, task lists, fenced code, links).
+
+### Context menu
+
+- **Right-click → "Ask Quay about…"** for the current selection, page, or link. The side panel opens, a session is auto-started on the tab if needed, and the selection is pasted into the composer as a Markdown blockquote with the source URL — you review and hit Enter to send.
+- The seed lives in `chrome.storage.session`, so closing and re-opening the panel mid-seed doesn't lose it, but it never survives a browser restart.
+
+### Web search
+
+- **Provider-agnostic `web_search` tool** gated by a Settings switch (*Off* / *Auto* / *Always Tavily*).
+- **Auto mode** picks the right backend for the active model:
+  - **Anthropic** → native `web_search_20250305` (server-side, citations).
+  - **Gemini** → native `google_search` grounding.
+  - **Ollama** → `ollama.com/api/web_search` when an Ollama Cloud key is set.
+  - **OpenAI / OpenRouter** → Tavily (BYO key).
+- **Override mode** (*Always Tavily*) forces Tavily for every provider, which is handy if you want one consistent result set regardless of the model.
+- Results come back wrapped with a `_note` hint so the agent treats them as data, matching the trust-boundary rule applied to page content.
 
 ### Sessions (per tab group)
 
@@ -95,6 +113,7 @@ A curated tool belt the model can call; each tool runs inside the active session
 | `get_console_logs` | Page console output + uncaught errors + intercepted native dialogs. |
 | `exec_js` | Evaluate arbitrary async JS in the page's MAIN world; returns a JSON-serializable result. |
 | `extract_structured` | Pull data via CSS selectors with `{ name, selector, attribute, multi }` descriptors. |
+| `web_search` | Search the web via Tavily or Ollama Cloud and return `{title, url, content}` results. Only exposed when a client-side search backend is configured; Anthropic/Gemini native search replaces it transparently. |
 | `remember` / `forget` / `list_memory` | Session-scoped persistent key/value memory. |
 | `wait` | Sleep N ms — useful after clicks that trigger async nav. |
 
@@ -181,23 +200,26 @@ All tool calls are rendered as compact chips with state (`✓` ok / `!` error / 
    - Click **Fetch models** → select a model.
    - Click **Save & set active**.
 2. **Start a session** on the tab you want to work in: click *"Start session on this tab"* in the empty state, or the session dropdown → *+ New here*. The tab joins a green Quay tab group.
-3. **Chat**. Try:
+3. *(Optional)* **Enable web search** (Settings → *Web search*): pick *Auto* to let Anthropic/Gemini/Ollama use their native search and fall back to Tavily elsewhere, or *Always Tavily* for one consistent backend. Paste a Tavily API key (free tier covers ~1000 searches/month) and/or an Ollama Cloud key.
+4. **Chat**. Try:
    - *"Summarize this page."*
    - *"Open the docs in a new tab and find the rate limit."*
    - *"Fill the form with my email and submit."*
    - *"Watch the console for errors while I click around."*
+   - *"Search for recent Manifest V3 side-panel changes and summarize."* (with web search enabled)
+   - Or right-click a paragraph → **"Ask Quay about…"** to seed the composer with the selection.
 
 ---
 
 ## Providers
 
-| Provider | Endpoint | Model listing | Cost in usage panel | Notes |
-|---|---|---|---|---|
-| OpenAI | `/v1/chat/completions` | `/v1/models` (filtered to gpt/o*) | — | Standard. |
-| Anthropic | `/v1/messages` | `/v1/models` | — | Uses `anthropic-dangerous-direct-browser-access: true` since requests originate from the extension. |
-| Google Gemini | `…:generateContent` | `/v1beta/models` | — | Key is passed as a query param. |
-| OpenRouter | `/api/v1/chat/completions` | `/api/v1/models` | **Yes** (pricing is returned in the models list) | Sends `HTTP-Referer` + `X-Title` so OpenRouter attributes usage. |
-| Ollama (local) | `/api/chat` | `/api/tags` | — | **Requires** `OLLAMA_ORIGINS="chrome-extension://*"` and an Ollama restart. Tool-calling quality varies per model — `qwen2.5`, `llama3.1`, `mistral-nemo` work well. |
+| Provider | Endpoint | Model listing | Cost tracking | Native web search | Notes |
+|---|---|---|---|---|---|
+| OpenAI | `/v1/chat/completions` | `/v1/models` (filtered to gpt/o*) | Yes (built-in table) | — (use Tavily) | Standard. |
+| Anthropic | `/v1/messages` | `/v1/models` | Yes (built-in table) | `web_search_20250305` (server-side, citations) | Uses `anthropic-dangerous-direct-browser-access: true` since requests originate from the extension. |
+| Google Gemini | `…:generateContent` | `/v1beta/models` | Yes (built-in table) | `google_search` grounding (2.x models) | Key is passed as a query param. |
+| OpenRouter | `/api/v1/chat/completions` | `/api/v1/models` | Yes (returned per-model) | — (use Tavily) | Sends `HTTP-Referer` + `X-Title` so OpenRouter attributes usage. |
+| Ollama (local) | `/api/chat` | `/api/tags` | Free (local) | `ollama.com/api/web_search` (needs cloud key) | **Requires** `OLLAMA_ORIGINS="chrome-extension://*"` and an Ollama restart. Tool-calling quality varies per model — `qwen2.5`, `llama3.1`, `mistral-nemo` work well. |
 
 ### Ollama setup
 
@@ -302,6 +324,7 @@ quay/
 │       ├── migration.ts            # One-time storage namespace migration
 │       ├── providers/
 │       │   ├── types.ts            # Provider interface
+│       │   ├── pricing.ts          # Built-in per-model price tables (fallback when the API doesn't return cost)
 │       │   ├── openai.ts
 │       │   ├── anthropic.ts
 │       │   ├── gemini.ts
@@ -311,6 +334,7 @@ quay/
 │       ├── tools/
 │       │   ├── schemas.ts          # Tool JSON schemas + WRITING_TOOLS set
 │       │   ├── executor.ts         # Tool handlers (scripting.executeScript)
+│       │   ├── search.ts           # Web-search resolver + Tavily/Ollama clients
 │       │   └── interceptor.ts      # Console + dialog interceptor (MAIN world)
 │       ├── context/
 │       │   ├── compact.ts          # Token accounting + summarization
@@ -405,13 +429,21 @@ See [SECURITY.md](./SECURITY.md) for the threat model and reporting guidance.
 | `sidePanel.open()` "user gesture" error | `await` between user click and `sidePanel.open`. | Avoid awaits in `action.onClicked`; fire-and-forget `setOptions`. |
 | Recipe replay fails on a step | Page DOM changed since recording. | Re-record the recipe; selectors prefer `#id` / `[data-testid]` when available. |
 | Upgrading from ChromeAI | Old `chromeai.*` storage. | Automatic on first load — see `src/lib/migration.ts`. |
+| "Web search is disabled" error | `Off` mode or mode is `Auto` with no Tavily key and a provider that has no native search. | Settings → *Web search* → set mode to *Auto* or *Always Tavily* and paste a Tavily key. |
+| Gemini errors with `google_search` | Older 1.5 models don't accept the 2.x `google_search` tool shape. | Pick a 2.x model, or set *Web search → Always Tavily*. |
+| Context menu item missing on a page | `chrome://` / extension pages aren't eligible. | Menu entries are restricted to `http`, `https`, and `file://` URLs. |
 
 ---
 
 ## Roadmap
 
+- [x] Right-click "Ask Quay about…" context menu for selection / page / link.
+- [x] Web search (Tavily + Anthropic/Gemini/Ollama native).
+- [ ] File uploads (PDFs, images) attached to chat turns.
 - [ ] File downloads tool (`chrome.downloads.download` with CSV/JSON export helper).
 - [ ] Vision-capable screenshots (attach image block for OpenAI/Anthropic/Gemini with image support).
+- [ ] Side-by-side two-model comparison.
+- [ ] Keyboard shortcut to open the panel and seed a quick ask.
 - [ ] GIF recording of a replayed recipe.
 - [ ] User-editable sensitive-domain patterns.
 - [ ] Import / export recipes as JSON.

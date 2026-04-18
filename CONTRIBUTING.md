@@ -21,8 +21,9 @@ make lint        # typecheck + build
 
 ## Scope of contributions we especially welcome
 
-- **New LLM providers**. Drop a `src/lib/providers/<name>.ts` that implements the `Provider` interface (`listModels`, `chat`) and register it in `src/lib/providers/index.ts`.
+- **New LLM providers**. Drop a `src/lib/providers/<name>.ts` that implements the `Provider` interface (`listModels`, `chat`) and register it in `src/lib/providers/index.ts`. If the provider has a native web search feature, wire it into the request when `req.nativeWebSearch` is set (see `anthropic.ts` / `gemini.ts`).
 - **New autonomous tools**. Add a schema to `src/lib/tools/schemas.ts` (mark as writing in `WRITING_TOOLS` if it mutates state), add a handler in `src/lib/tools/executor.ts`, and update the system prompt in `src/sidepanel/agent.ts` if it needs usage hints.
+- **New web-search backends**. Add a client in `src/lib/tools/search.ts` and extend `resolveWebSearchSource` / the Settings UI. Keep the same `SearchResponse` shape so the `web_search` handler stays provider-agnostic.
 - **Sensitive-domain patterns**. Expand the list in `src/lib/sensitive.ts`.
 - **Recipe improvements**. Better selectors, replay robustness, import/export.
 - **Docs and examples**.
