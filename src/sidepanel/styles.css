@@ -60,23 +60,12 @@ body {
 .header {
   position: relative;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: 8px;
   padding: 9px 12px;
   background: var(--bg);
 }
-
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; color: var(--text); }
-.brand-dot {
-  width: 16px; height: 16px; border-radius: 4px;
-  background: var(--primary);
-  display: inline-flex; align-items: center; justify-content: center;
-  color: var(--on-accent); font-size: 10px; font-weight: 800;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: -0.02em;
-}
-.brand-dot::before { content: "Q"; }
 .header-center { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 
 .badge {
@@ -1182,9 +1171,12 @@ body {
   text-align: center;
   gap: 12px;
 }
-.empty-art {
+.empty-logo {
+  display: block;
+  width: 180px;
+  height: auto;
   margin: 0 auto 4px;
-  filter: drop-shadow(0 8px 24px rgba(0,0,0,0.35));
+  opacity: 0.92;
   animation: empty-float 5.5s ease-in-out infinite;
 }
 @keyframes empty-float {

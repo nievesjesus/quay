@@ -57,11 +57,6 @@ export default function Header({ tab, onTab }: Props) {
 
   return (
     <header className="header">
-      <div className="brand">
-        <span className="brand-dot" />
-        <span>Quay</span>
-      </div>
-
       <div className="header-center">
         <button
           className="session-btn"
