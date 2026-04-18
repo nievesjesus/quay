@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   useStore,
   useActiveMessages,
@@ -66,6 +66,14 @@ export default function Chat() {
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [messages.length]);
+
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+    el.scrollTop = el.scrollHeight;
+  }, [input]);
 
   useEffect(() => {
     if (!pendingInput) return;
@@ -275,6 +283,7 @@ export default function Chat() {
               }
             }}
             rows={2}
+            style={{ height: "auto" }}
           />
           <div className="composer-row">
             <div className="composer-row-left">
