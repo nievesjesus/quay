@@ -226,3 +226,14 @@ export async function getActiveTab(): Promise<chrome.tabs.Tab | null> {
   });
   return active ?? null;
 }
+
+export async function focusRootTab(session: Session): Promise<void> {
+  if (!session.rootTabId) return;
+  try {
+    const tab = await chrome.tabs.get(session.rootTabId);
+    if (!tab || tab.groupId !== session.groupId || tab.active) return;
+    await chrome.tabs.update(session.rootTabId, { active: true });
+  } catch {
+    // root tab may be gone
+  }
+}
