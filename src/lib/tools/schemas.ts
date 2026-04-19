@@ -80,19 +80,24 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
   {
     name: "open_tab",
     description:
-      "Open a URL in a new tab inside the current Quay session tab group. Returns the new tabId.",
+      "Open a URL in a new tab inside the current Quay session tab group. Opens in the background by default so the user's view stays on the main tab; pass active:true ONLY when the user explicitly asked to switch to the new tab. You can still read_page / list_clickables / etc. on a background tab without focusing it. Returns the new tabId.",
     parameters: {
       type: "object",
       properties: {
         url: { type: "string" },
-        active: { type: "boolean", description: "Focus the new tab. Default true." },
+        active: {
+          type: "boolean",
+          description:
+            "Focus the new tab. Default false — keep the user on the main tab unless they explicitly asked to switch.",
+        },
       },
       required: ["url"],
     },
   },
   {
     name: "switch_tab",
-    description: "Make a session tab the active tab.",
+    description:
+      "Make a session tab the active (visually focused) tab. Only call when the user explicitly asked to switch, or a tool genuinely needs the tab to be in the foreground — otherwise read/interact with tabs in the background instead.",
     parameters: {
       type: "object",
       properties: { tabId: { type: "number" } },
@@ -246,7 +251,7 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
   {
     name: "extract_structured",
     description:
-      "Extract structured data from the current page using CSS selectors. Faster than read_page for known page layouts. Each field pulls either textContent (default), an attribute, or innerHTML.",
+      "Extract structured data from the current page using CSS selectors. Each field returns `{ value, matches, hint? }`: `value` is the extracted text/attribute (string, array if multi, or null), `matches` is how many elements the selector hit (0 = selector wrong or content not yet rendered), and `hint` suggests alternative selectors that DO exist on the page. If every field returns matches=0, call read_page or list_clickables to inspect the DOM — do NOT guess selectors blindly. For lists of records (products, rows, cards), set `multi: true` on the container selector and use nested `fields` (scoped to each match) to pull multiple attrs per row in ONE call instead of parallel arrays.",
     parameters: {
       type: "object",
       properties: {
@@ -260,11 +265,26 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
               attribute: {
                 type: "string",
                 description:
-                  "Either 'text' (default), 'html', or the attribute name (e.g. 'href', 'src').",
+                  "'text' (default — normalized textContent, works on off-screen elements), 'innerText' (visible text only), 'html' (innerHTML), 'outerHTML', or an attribute name ('href', 'src', 'data-id', …).",
               },
               multi: {
                 type: "boolean",
-                description: "If true, return an array from all matching elements.",
+                description:
+                  "If true, selector matches many elements and value is an array.",
+              },
+              fields: {
+                type: "array",
+                description:
+                  "Only with multi:true. Sub-fields extracted relative to each matched element (CSS selectors scoped to the row). Use this to get tabular records like [{title, href, price}, …] in one call.",
+                items: {
+                  type: "object",
+                  properties: {
+                    name: { type: "string" },
+                    selector: { type: "string" },
+                    attribute: { type: "string" },
+                  },
+                  required: ["name", "selector"],
+                },
               },
             },
             required: ["name", "selector"],

@@ -1,6 +1,6 @@
 import type { Session, Settings, ToolCall, WebSearchConfig } from "@/types";
 import { setMemory, deleteMemory, listMemory } from "@/lib/context/memory";
-import { enablePanelForTab } from "@/lib/sessions";
+import { enablePanelForTab, focusRootTab } from "@/lib/sessions";
 import { installInterceptor } from "./interceptor";
 import { ollamaSearch, tavilySearch } from "./search";
 
@@ -447,25 +447,107 @@ async function pageExecJs(code: string) {
 }
 
 function pageExtract(
-  fields: Array<{ name: string; selector: string; attribute?: string; multi?: boolean }>,
+  fields: Array<{
+    name: string;
+    selector: string;
+    attribute?: string;
+    multi?: boolean;
+    fields?: Array<{ name: string; selector: string; attribute?: string }>;
+  }>,
 ) {
-  const getVal = (el: Element, attr?: string): string => {
-    if (!attr || attr === "text") return ((el as HTMLElement).innerText || "").trim();
+  const norm = (s: string | null | undefined) =>
+    (s ?? "").replace(/\s+/g, " ").trim();
+  const getVal = (
+    el: Element | null,
+    attr?: string,
+    scope?: Element,
+  ): string | null => {
+    if (!el) return null;
+    if (!attr || attr === "text") return norm(el.textContent);
+    if (attr === "innerText") return norm((el as HTMLElement).innerText);
     if (attr === "html") return (el as HTMLElement).innerHTML;
+    if (attr === "outerHTML") return (el as HTMLElement).outerHTML;
+    void scope;
     return el.getAttribute(attr) ?? "";
+  };
+  const suggest = (selector: string): string[] => {
+    const hints: string[] = [];
+    const parts = selector.split(/\s+/).filter(Boolean);
+    if (parts.length > 1) {
+      try {
+        const last = parts[parts.length - 1];
+        const n = document.querySelectorAll(last).length;
+        if (n > 0) hints.push(`"${last}" → ${n}`);
+      } catch { /* bad selector fragment */ }
+    }
+    const candidates = [
+      "article",
+      "li",
+      "tr",
+      "[data-testid]",
+      "[class*='product']",
+      "[class*='card']",
+      "[class*='item']",
+      "[class*='row']",
+      "section > *",
+    ];
+    for (const c of candidates) {
+      if (hints.length >= 4) break;
+      try {
+        const n = document.querySelectorAll(c).length;
+        if (n > 0 && n < 500) hints.push(`"${c}" → ${n}`);
+      } catch { /* ignore */ }
+    }
+    return hints;
   };
   const out: Record<string, unknown> = {};
   for (const f of fields ?? []) {
     try {
       if (f.multi) {
         const els = Array.from(document.querySelectorAll(f.selector));
-        out[f.name] = els.map((el) => getVal(el, f.attribute));
+        const matches = els.length;
+        let value: unknown;
+        if (f.fields && f.fields.length) {
+          value = els.map((root) => {
+            const row: Record<string, string | null> = {};
+            for (const sub of f.fields!) {
+              const subEl = root.querySelector(sub.selector);
+              row[sub.name] = getVal(subEl, sub.attribute);
+            }
+            return row;
+          });
+        } else {
+          value = els.map((el) => getVal(el, f.attribute));
+        }
+        const entry: Record<string, unknown> = { value, matches };
+        if (matches === 0) {
+          const hints = suggest(f.selector);
+          if (hints.length)
+            entry.hint = `No elements matched "${f.selector}". Present on page: ${hints.join(", ")}. Inspect with read_page or list_clickables; page may also still be loading (try wait).`;
+          else
+            entry.hint = `No elements matched "${f.selector}". Inspect with read_page or list_clickables; page may also still be loading.`;
+        }
+        out[f.name] = entry;
       } else {
         const el = document.querySelector(f.selector);
-        out[f.name] = el ? getVal(el, f.attribute) : null;
+        const entry: Record<string, unknown> = {
+          value: getVal(el, f.attribute),
+          matches: el ? 1 : 0,
+        };
+        if (!el) {
+          const hints = suggest(f.selector);
+          if (hints.length)
+            entry.hint = `No elements matched "${f.selector}". Present on page: ${hints.join(", ")}.`;
+          else entry.hint = `No elements matched "${f.selector}".`;
+        }
+        out[f.name] = entry;
       }
     } catch (err) {
-      out[f.name] = { error: String((err as Error)?.message ?? err) };
+      out[f.name] = {
+        value: null,
+        matches: 0,
+        error: String((err as Error)?.message ?? err),
+      };
     }
   }
   return out;
@@ -524,11 +606,17 @@ const handlers: Record<string, Handler> = {
     const tabId = await resolveTabId(args, ctx);
     const tab = await chrome.tabs.get(tabId);
     if (!tab.windowId) throw new Error("Tab has no window");
-    if (!tab.active) await chrome.tabs.update(tabId, { active: true });
-    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
-      format: "jpeg",
-      quality: 40,
-    });
+    const wasActive = tab.active;
+    if (!wasActive) await chrome.tabs.update(tabId, { active: true });
+    let dataUrl: string;
+    try {
+      dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+        format: "jpeg",
+        quality: 40,
+      });
+    } finally {
+      if (!wasActive) await focusRootTab(ctx.session);
+    }
     await exec(tabId, (d: string) => {
       const g = window as unknown as { __quay?: { lastScreenshot?: string } };
       g.__quay = { ...(g.__quay ?? {}), lastScreenshot: d };
@@ -549,7 +637,7 @@ const handlers: Record<string, Handler> = {
 
   async open_tab(args, ctx) {
     const url = String(args.url);
-    const active = args.active !== false;
+    const active = args.active === true;
     const rootTab = ctx.session.rootTabId
       ? await chrome.tabs.get(ctx.session.rootTabId).catch(() => null)
       : null;
