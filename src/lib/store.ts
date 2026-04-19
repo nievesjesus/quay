@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxAutonomousSteps: 16,
   toolWhitelist: [],
   planFirst: false,
+  visionMode: false,
   webSearch: {
     mode: "off",
     tavilyApiKey: "",

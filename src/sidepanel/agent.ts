@@ -78,6 +78,26 @@ export function getRecordingBuffer(): RecipeStep[] {
   return recordingBuffer ? [...recordingBuffer] : [];
 }
 
+async function stripOlderScreenshotImages(sessionId: string): Promise<void> {
+  const store = useStore.getState();
+  const messages = store.getMessagesFor(sessionId);
+  let changed = false;
+  const next = messages.map((m) => {
+    if (m.role !== "tool" || !m.toolResult?.image) return m;
+    changed = true;
+    const ts = new Date(m.createdAt).toISOString();
+    return {
+      ...m,
+      toolResult: {
+        ...m.toolResult,
+        image: undefined,
+        content: `[screenshot @ ${ts} — image no longer attached to save tokens]`,
+      },
+    } satisfies ChatMessage;
+  });
+  if (changed) await store.setMessages(next, sessionId);
+}
+
 function pushRecordingStep(call: ToolCall, result: ToolResult): void {
   if (!recordingBuffer) return;
   let selector: string | undefined;
@@ -165,7 +185,11 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
       : wsHintSource.kind === "native-anthropic" || wsHintSource.kind === "native-gemini"
         ? "\n\nWeb search is available natively — use it for questions that need current information not on the page."
         : "\n\nWeb search is available via the web_search tool — use it for questions that need current information not on the page.";
-  const system = `${SYSTEM_BASE}\n\nSession title: ${session.title}\nSession id: ${session.id}${memSnippet}${wsHint}`;
+  const visionHint =
+    settings.visionMode && modelInfo?.supportsVision
+      ? `\n\n# Vision mode (OVERRIDES the read_page rule above)\nYou CAN see the page: screenshots are attached to the next turn as real images.\n- **screenshot is now the primary page-sensing tool.** Call it FIRST whenever the user's intent is visual or open-ended about the current page ("what do you see", "qué ves / qué hay", "describe", "look at", "muéstrame", "the layout", "this page", "esta página", or any question you can't answer from memory without opening the page).\n- Use the observe → act → verify loop: screenshot to see state, take the action, screenshot again to confirm.\n- Call read_page / list_clickables only when you need raw text to quote, links to follow, or indexed clickables to interact with — not as the default for "what's on the page".\n- Only the most recent screenshot stays attached; older ones are replaced with a placeholder to save tokens, so reason while the image is fresh.`
+      : "";
+  const system = `${SYSTEM_BASE}\n\nSession title: ${session.title}\nSession id: ${session.id}${memSnippet}${wsHint}${visionHint}`;
 
   try {
   // --- Plan-first phase ---
@@ -309,7 +333,7 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
 
     for (const call of calls) {
       throwIfAborted();
-      const exec = await bg<{ content: string; isError: boolean }>({
+      const exec = await bg<{ content: string; isError: boolean; image?: string }>({
         type: "EXEC_TOOL",
         call,
         sessionId,
@@ -320,6 +344,7 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
         content: exec.content,
         isError: exec.isError,
       };
+      if (exec.image) result.image = exec.image;
       const toolMsg: ChatMessage = {
         id: newId(),
         role: "tool",
@@ -327,6 +352,7 @@ export async function runTurn(userInput: string, opts: RunOptions): Promise<void
         toolResult: result,
         createdAt: Date.now(),
       };
+      if (exec.image) await stripOlderScreenshotImages(sessionId);
       await opts.onMessage(toolMsg, sessionId);
 
       if (!exec.isError) pushRecordingStep(call, result);
@@ -390,6 +416,12 @@ export async function createSessionFromActiveTab(): Promise<Session> {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab?.id) throw new Error("No active tab");
   return bg<Session>({ type: "CREATE_SESSION", tabId: tab.id });
+}
+
+export async function createFreshSessionFromActiveTab(): Promise<Session> {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab?.id) throw new Error("No active tab");
+  return bg<Session>({ type: "CREATE_FRESH_SESSION", tabId: tab.id });
 }
 
 export async function closeSession(sessionId: string): Promise<void> {

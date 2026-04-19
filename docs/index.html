@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0f1411" />
+  <title>Quay — Your AI, docked at the side panel</title>
+  <meta name="description" content="Open-source Chrome side-panel AI agent. Reads pages, clicks, types, and runs tasks autonomously — scoped to a tab group. BYO key: OpenAI, Anthropic, Gemini, OpenRouter, or local Ollama." />
+  <link rel="canonical" href="https://nievesjesus.github.io/quay/" />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
+  <link rel="apple-touch-icon" href="assets/favicon-128.png" />
+  <meta property="og:image" content="https://nievesjesus.github.io/quay/assets/logo-horizontal.svg" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Quay — Your AI, docked at the side panel" />
+  <meta property="og:description" content="Open-source Chrome side-panel AI agent. Reads pages, clicks, types, and runs tasks autonomously — scoped to a tab group." />
+  <meta property="og:url" content="https://nievesjesus.github.io/quay/" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <style>
+    :root {
+      --bg: #fafaf7;
+      --bg-elev: #ffffff;
+      --fg: #1a1a1a;
+      --fg-soft: #3a3a38;
+      --muted: #6b6b66;
+      --rule: #e5e5e0;
+      --accent: #225566;
+      --accent-soft: #6bb8b7;
+      --accent-tint: #d5ebed;
+      --code-bg: #f0efe9;
+      --shadow: 0 1px 2px rgba(0,0,0,0.04), 0 8px 24px rgba(34,85,102,0.08);
+      --grid: rgba(34,85,102,0.06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1411;
+        --bg-elev: #161c19;
+        --fg: #ececec;
+        --fg-soft: #c7c7c5;
+        --muted: #8a8a86;
+        --rule: #232a26;
+        --accent: #6bb8b7;
+        --accent-soft: #225566;
+        --accent-tint: #1a2a2c;
+        --code-bg: #1a201d;
+        --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 12px 40px rgba(0,0,0,0.35);
+        --grid: rgba(107,184,183,0.06);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+    /* ── Nav ─────────────────────────────────────────────── */
+    nav.top {
+      position: sticky; top: 0; z-index: 10;
+      backdrop-filter: saturate(180%) blur(12px);
+      -webkit-backdrop-filter: saturate(180%) blur(12px);
+      background: color-mix(in srgb, var(--bg) 85%, transparent);
+      border-bottom: 1px solid var(--rule);
+    }
+    nav.top .wrap {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 56px;
+    }
+    .brand { display: flex; align-items: center; color: var(--fg); }
+    .brand img.wordmark { height: 28px; width: auto; display: block; }
+    @media (prefers-color-scheme: dark) {
+      .brand img.wordmark { content: url("assets/logo-horizontal-white.svg"); }
+    }
+    nav.top .links { display: flex; gap: 22px; align-items: center; font-size: 0.92rem; }
+    nav.top .links a { color: var(--fg-soft); }
+    nav.top .links a:hover { color: var(--fg); text-decoration: none; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--accent); color: var(--bg);
+      font-weight: 500; font-size: 0.88rem;
+    }
+    .pill:hover { text-decoration: none; opacity: 0.92; }
+
+    /* ── Hero ────────────────────────────────────────────── */
+    .hero {
+      position: relative; overflow: hidden;
+      padding: 88px 0 72px;
+    }
+    .hero::before {
+      content: "";
+      position: absolute; inset: 0;
+      background-image:
+        linear-gradient(var(--grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 70%);
+      -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 70%);
+      pointer-events: none;
+    }
+    .hero .wrap { position: relative; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 5px 12px; border-radius: 999px;
+      background: var(--bg-elev);
+      border: 1px solid var(--rule);
+      font-size: 0.82rem; color: var(--muted);
+      margin-bottom: 24px;
+    }
+    .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-soft); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-soft) 25%, transparent); }
+    h1 {
+      font-size: clamp(2.4rem, 5.5vw, 4rem);
+      line-height: 1.05; letter-spacing: -0.035em;
+      margin: 0 0 20px; max-width: 820px;
+      font-weight: 700;
+    }
+    h1 .accent { color: var(--accent); }
+    .lede {
+      font-size: clamp(1.05rem, 1.6vw, 1.2rem);
+      color: var(--fg-soft); max-width: 640px;
+      margin: 0 0 32px;
+    }
+    .cta-row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 18px; border-radius: 10px;
+      font-weight: 500; font-size: 0.95rem;
+      transition: transform 0.08s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn.primary { background: var(--accent); color: var(--bg); }
+    .btn.ghost { background: var(--bg-elev); color: var(--fg); border: 1px solid var(--rule); }
+    .btn .arrow { transition: transform 0.2s ease; }
+    .btn:hover .arrow { transform: translateX(2px); }
+
+    /* ── Mock side panel ─────────────────────────────────── */
+    .demo {
+      margin-top: 56px;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 24px;
+      align-items: stretch;
+    }
+    @media (max-width: 880px) {
+      .demo { grid-template-columns: 1fr; }
+    }
+    .browser, .panel {
+      background: var(--bg-elev);
+      border: 1px solid var(--rule);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .browser .chrome {
+      display: flex; align-items: center; gap: 8px;
+      padding: 12px 14px; border-bottom: 1px solid var(--rule);
+    }
+    .traffic { display: flex; gap: 6px; }
+    .traffic span { width: 11px; height: 11px; border-radius: 50%; background: var(--rule); }
+    .traffic span:nth-child(1) { background: #ff5f56; }
+    .traffic span:nth-child(2) { background: #ffbd2e; }
+    .traffic span:nth-child(3) { background: #27c93f; }
+    .urlbar {
+      flex: 1; background: var(--bg); border: 1px solid var(--rule);
+      border-radius: 8px; padding: 6px 10px;
+      font: 0.82rem ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted);
+    }
+    .tab-strip {
+      display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid var(--rule);
+      background: var(--bg);
+    }
+    .tab {
+      padding: 6px 12px; border-radius: 8px 8px 0 0;
+      font-size: 0.78rem; color: var(--muted);
+      border: 1px solid transparent; border-bottom: none;
+    }
+    .tab.active {
+      background: var(--bg-elev); color: var(--fg);
+      border-color: var(--rule);
+    }
+    .tab.group {
+      background: color-mix(in srgb, var(--accent-soft) 22%, transparent);
+      color: var(--fg);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.74rem;
+      margin-right: 2px;
+    }
+    .browser .body {
+      padding: 28px; min-height: 220px;
+      color: var(--muted); font-size: 0.9rem;
+    }
+    .browser .body .ph-card {
+      border: 1px solid var(--rule); border-radius: 10px;
+      padding: 14px; margin-bottom: 10px; background: var(--bg);
+      display: flex; gap: 12px; align-items: center;
+    }
+    .ph-card .thumb {
+      width: 44px; height: 44px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-soft));
+      flex-shrink: 0;
+    }
+    .ph-card .meta { color: var(--fg-soft); font-size: 0.86rem; }
+    .ph-card .meta b { color: var(--fg); display: block; font-size: 0.94rem; margin-bottom: 2px; }
+
+    /* Side panel mock */
+    .panel { display: flex; flex-direction: column; min-height: 460px; }
+    .panel .head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; border-bottom: 1px solid var(--rule);
+      font-size: 0.86rem;
+    }
+    .panel .head .left { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+    .panel .head .session {
+      font-weight: 400; color: var(--muted); font-size: 0.78rem;
+      padding: 3px 8px; border-radius: 999px; background: var(--code-bg);
+    }
+    .panel .stream { flex: 1; padding: 14px; overflow: hidden; font-size: 0.85rem; }
+    .msg-user {
+      background: var(--code-bg);
+      padding: 10px 12px; border-radius: 10px;
+      margin-bottom: 14px; color: var(--fg);
+    }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 9px; border-radius: 999px;
+      background: color-mix(in srgb, var(--accent) 10%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+      color: var(--fg-soft);
+      font: 0.74rem ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin: 2px 4px 2px 0;
+    }
+    .chip .ok { color: #16a34a; font-weight: 700; }
+    .panel .reply {
+      margin-top: 12px; color: var(--fg-soft);
+      font-size: 0.84rem; line-height: 1.55;
+    }
+    .panel .reply table {
+      width: 100%; border-collapse: collapse; margin-top: 8px;
+      font-size: 0.76rem;
+    }
+    .panel .reply th, .panel .reply td {
+      text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--rule);
+    }
+    .panel .reply th { color: var(--muted); font-weight: 500; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .panel .input {
+      padding: 10px 12px; border-top: 1px solid var(--rule);
+      display: flex; gap: 8px; align-items: center;
+      background: var(--bg);
+    }
+    .panel .input .field {
+      flex: 1; background: var(--bg-elev); border: 1px solid var(--rule);
+      border-radius: 8px; padding: 8px 10px;
+      font-size: 0.85rem; color: var(--muted);
+    }
+    .panel .statusbar {
+      padding: 6px 12px; border-top: 1px solid var(--rule);
+      display: flex; justify-content: space-between;
+      font: 0.72rem ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted); background: var(--bg);
+    }
+
+    /* ── Sections ────────────────────────────────────────── */
+    section { padding: 80px 0; }
+    section h2 {
+      font-size: clamp(1.6rem, 3vw, 2.2rem);
+      letter-spacing: -0.025em; line-height: 1.15;
+      margin: 0 0 12px; max-width: 700px;
+    }
+    section .section-lede {
+      color: var(--muted); font-size: 1.02rem; max-width: 620px;
+      margin: 0 0 48px;
+    }
+
+    .grid { display: grid; gap: 18px; grid-template-columns: repeat(3, 1fr); }
+    @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--bg-elev); border: 1px solid var(--rule);
+      border-radius: 12px; padding: 22px;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .card:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--rule)); }
+    .card .icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: color-mix(in srgb, var(--accent-soft) 25%, transparent);
+      display: inline-flex; align-items: center; justify-content: center;
+      margin-bottom: 14px;
+      color: var(--accent);
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.02rem; letter-spacing: -0.01em; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+
+    /* Providers row */
+    .providers {
+      background: var(--bg-elev);
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+    }
+    .providers .row {
+      display: flex; flex-wrap: wrap; gap: 12px;
+      align-items: center; justify-content: center;
+    }
+    .provider-chip {
+      padding: 10px 18px;
+      border: 1px solid var(--rule); border-radius: 999px;
+      background: var(--bg);
+      font-size: 0.92rem; color: var(--fg-soft);
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    .provider-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+    .provider-chip.local .dot { background: #16a34a; }
+
+    /* Privacy strip */
+    .privacy-strip {
+      background: var(--bg-elev);
+      border: 1px solid var(--rule);
+      border-radius: 14px;
+      padding: 36px;
+      display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center;
+    }
+    @media (max-width: 720px) { .privacy-strip { grid-template-columns: 1fr; } }
+    .privacy-strip h3 { margin: 0 0 6px; font-size: 1.2rem; letter-spacing: -0.015em; }
+    .privacy-strip p { margin: 0; color: var(--muted); }
+
+    /* Footer */
+    footer {
+      padding: 48px 0 64px;
+      border-top: 1px solid var(--rule);
+      color: var(--muted); font-size: 0.88rem;
+      margin-top: 32px;
+    }
+    footer .wrap {
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px;
+    }
+    footer .links a { color: var(--muted); margin-left: 18px; }
+    footer .links a:first-child { margin-left: 0; }
+  </style>
+</head>
+<body>
+
+  <nav class="top">
+    <div class="wrap">
+      <a class="brand" href="./" aria-label="Quay home">
+        <img class="wordmark" src="assets/logo-horizontal.svg" alt="Quay" />
+      </a>
+      <div class="links">
+        <a href="#features">Features</a>
+        <a href="#providers">Providers</a>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/nievesjesus/quay">GitHub</a>
+        <a class="pill" href="https://github.com/nievesjesus/quay#install-for-users">Install</a>
+      </div>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="wrap">
+      <span class="badge"><span class="dot"></span> Open source · MIT · BYO key · No telemetry</span>
+      <h1>Your AI, <span class="accent">docked</span> at the side panel.</h1>
+      <p class="lede">
+        Quay is a Chrome side-panel agent that actually uses the browser for you — it reads pages, clicks, types, opens tabs, and takes screenshots. Every session is locked to its own tab group, so it never touches the rest of your browser.
+      </p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://github.com/nievesjesus/quay#install-for-users">Install on Chrome <span class="arrow">→</span></a>
+        <a class="btn ghost" href="https://github.com/nievesjesus/quay">View source</a>
+      </div>
+
+      <div class="demo" aria-hidden="true">
+        <div class="browser">
+          <div class="chrome">
+            <div class="traffic"><span></span><span></span><span></span></div>
+            <div class="urlbar">producthunt.com</div>
+          </div>
+          <div class="tab-strip">
+            <div class="tab group">● Quay · Research</div>
+            <div class="tab active">Product Hunt — Today</div>
+            <div class="tab">Linear</div>
+            <div class="tab">Raycast</div>
+            <div class="tab">Arc</div>
+          </div>
+          <div class="body">
+            <div class="ph-card"><div class="thumb"></div><div class="meta"><b>Linear 2.0</b>Issue tracking that finally feels fast.</div></div>
+            <div class="ph-card"><div class="thumb" style="background:linear-gradient(135deg,#ff5c39,#ffbd2e)"></div><div class="meta"><b>Raycast Pro</b>The everything launcher, with AI built in.</div></div>
+            <div class="ph-card"><div class="thumb" style="background:linear-gradient(135deg,#7c3aed,#5eead4)"></div><div class="meta"><b>Arc Search</b>Browse less, find more.</div></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="head">
+            <div class="left"><img src="assets/icon.svg" alt="" width="22" height="22" style="border-radius:5px;display:block;" /> Quay</div>
+            <div class="session">Session: Research ▾</div>
+          </div>
+          <div class="stream">
+            <div class="msg-user">Pick today's top 5 launches here, open each, and tell me which has the best landing page. Use screenshots.</div>
+            <div>
+              <span class="chip"><span class="ok">✓</span> read_page</span>
+              <span class="chip"><span class="ok">✓</span> open_tab ×5</span>
+              <span class="chip"><span class="ok">✓</span> screenshot ×10</span>
+              <span class="chip"><span class="ok">✓</span> remember</span>
+            </div>
+            <div class="reply">
+              Linear 2.0 wins on visual polish and clarity above the fold.
+              <table>
+                <tr><th>#</th><th>Product</th><th>Polish</th></tr>
+                <tr><td>1</td><td>Linear 2.0</td><td>9/10</td></tr>
+                <tr><td>2</td><td>Raycast Pro</td><td>8/10</td></tr>
+                <tr><td>3</td><td>Arc Search</td><td>7/10</td></tr>
+              </table>
+            </div>
+          </div>
+          <div class="input">
+            <div class="field">How can I help you today?</div>
+          </div>
+          <div class="statusbar">
+            <span>● claude-sonnet-4.5</span>
+            <span>42% ctx · 12.3k in · 2.1k out · $0.041</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Features -->
+  <section id="features">
+    <div class="wrap">
+      <h2>An agent that actually clicks things.</h2>
+      <p class="section-lede">Quay isn't a chatbot bolted onto the side of your browser. It's a real autonomous loop with a curated tool belt, safety rails, and per-session isolation.</p>
+
+      <div class="grid">
+        <div class="card">
+          <div class="icon">◧</div>
+          <h3>Native side panel</h3>
+          <p>Built on Chrome's <code>chrome.sidePanel</code> API. No floating widgets, no overlays, no DOM injection where it doesn't belong.</p>
+        </div>
+        <div class="card">
+          <div class="icon">◉</div>
+          <h3>Per-tab-group sessions</h3>
+          <p>Every session owns its own Chrome tab group. The agent can only read and act on tabs inside that group. Run several sessions in parallel without crossover.</p>
+        </div>
+        <div class="card">
+          <div class="icon">▤</div>
+          <h3>Vision capable</h3>
+          <p>Screenshots are attached as real image blocks for vision models. The agent can judge layout, read charts, and verify what it just clicked.</p>
+        </div>
+        <div class="card">
+          <div class="icon">★</div>
+          <h3>Shared memory</h3>
+          <p>Per-session key/value memory. The model proactively saves preferences, profile facts, and resumable task state — and reuses them across turns.</p>
+        </div>
+        <div class="card">
+          <div class="icon">●</div>
+          <h3>Recipes &amp; schedules</h3>
+          <p>Record a successful flow once. Replay it on demand or schedule it to run headlessly — every N minutes, daily, or weekly — with desktop notifications.</p>
+        </div>
+        <div class="card">
+          <div class="icon">✋</div>
+          <h3>Approval &amp; guardrails</h3>
+          <p>Writing actions go through an approval modal you control. Banking, government, health, and admin sites bypass any whitelist — every action confirms.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Providers -->
+  <section id="providers" class="providers">
+    <div class="wrap">
+      <h2>Bring your own key. Or none at all.</h2>
+      <p class="section-lede">Plug in any major provider, or run everything locally with Ollama for a fully offline setup. Live token and cost counters on every message.</p>
+      <div class="row">
+        <span class="provider-chip"><span class="dot"></span> OpenAI</span>
+        <span class="provider-chip"><span class="dot"></span> Anthropic</span>
+        <span class="provider-chip"><span class="dot"></span> Google Gemini</span>
+        <span class="provider-chip"><span class="dot"></span> OpenRouter</span>
+        <span class="provider-chip local"><span class="dot"></span> Ollama (local)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Privacy -->
+  <section id="privacy">
+    <div class="wrap">
+      <div class="privacy-strip">
+        <div>
+          <h3>No backend. No telemetry. No analytics.</h3>
+          <p>Your keys live in <code>chrome.storage.local</code> and never leave your machine except in direct HTTPS calls to the provider you chose. Quay is MIT-licensed — every line is auditable.</p>
+        </div>
+        <div>
+          <a class="btn ghost" href="./privacy.html">Read the privacy policy →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      <span>© Quay contributors · MIT licensed</span>
+      <div class="links">
+        <a href="https://github.com/nievesjesus/quay">GitHub</a>
+        <a href="./privacy.html">Privacy</a>
+        <a href="https://github.com/nievesjesus/quay/blob/main/SECURITY.md">Security</a>
+        <a href="mailto:hello@nievesjesus.com">Contact</a>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>

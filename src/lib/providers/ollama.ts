@@ -19,6 +19,14 @@ function toOllamaMessages(messages: ChatMessage[], system?: string) {
         content: m.toolResult.content,
         tool_name: m.toolResult.name,
       });
+      if (m.toolResult.image) {
+        const { data } = splitDataUrl(m.toolResult.image);
+        out.push({
+          role: "user",
+          content: "Screenshot attached from the previous tool call:",
+          images: [data],
+        });
+      }
     } else if (m.role === "assistant" && m.toolCalls?.length) {
       out.push({
         role: "assistant",
@@ -54,6 +62,7 @@ export const ollama: Provider = {
     return (data.models ?? []).map<ModelInfo>((m) => ({
       id: m.name,
       name: m.details?.parameter_size ? `${m.name} (${m.details.parameter_size})` : m.name,
+      supportsVision: ollamaModelHasVision(m.name),
     }));
   },
   async chat(apiKey, req: ChatRequest): Promise<ChatResponse> {
@@ -117,3 +126,16 @@ export const ollama: Provider = {
     };
   },
 };
+
+function splitDataUrl(dataUrl: string): { mediaType: string; data: string } {
+  const m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
+  if (!m) return { mediaType: "image/jpeg", data: dataUrl };
+  return { mediaType: m[1], data: m[2] };
+}
+
+function ollamaModelHasVision(name: string): boolean {
+  const s = name.toLowerCase();
+  return /llava|bakllava|llama3\.2-vision|llama-3\.2-vision|minicpm-v|moondream|qwen2\.5-vl|qwen2-vl|granite.*vision|pixtral|gemma3/.test(
+    s,
+  );
+}

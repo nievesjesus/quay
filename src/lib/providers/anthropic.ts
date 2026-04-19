@@ -10,14 +10,25 @@ function toAnthropicMessages(messages: ChatMessage[]) {
   for (const m of messages) {
     if (m.role === "system") continue;
     if (m.role === "tool" && m.toolResult) {
+      const tr = m.toolResult;
+      const innerContent: Array<Record<string, unknown>> = [
+        { type: "text", text: tr.content },
+      ];
+      if (tr.image) {
+        const { mediaType, data } = splitDataUrl(tr.image);
+        innerContent.push({
+          type: "image",
+          source: { type: "base64", media_type: mediaType, data },
+        });
+      }
       out.push({
         role: "user",
         content: [
           {
             type: "tool_result",
-            tool_use_id: m.toolResult.toolCallId,
-            content: m.toolResult.content,
-            is_error: m.toolResult.isError ?? false,
+            tool_use_id: tr.toolCallId,
+            content: innerContent,
+            is_error: tr.isError ?? false,
           },
         ],
       });
@@ -55,6 +66,7 @@ export const anthropic: Provider = {
     return data.data.map<ModelInfo>((m) => ({
       id: m.id,
       name: m.display_name ?? m.id,
+      supportsVision: anthropicModelHasVision(m.id),
     }));
   },
   async chat(apiKey, req: ChatRequest): Promise<ChatResponse> {
@@ -132,3 +144,17 @@ export const anthropic: Provider = {
     };
   },
 };
+
+function splitDataUrl(dataUrl: string): { mediaType: string; data: string } {
+  const m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
+  if (!m) return { mediaType: "image/jpeg", data: dataUrl };
+  return { mediaType: m[1], data: m[2] };
+}
+
+function anthropicModelHasVision(id: string): boolean {
+  const s = id.toLowerCase();
+  if (/claude-3(-|\.)(opus|sonnet|haiku|5-sonnet|5-haiku|7)/.test(s)) return true;
+  if (/claude-(sonnet|opus|haiku)-[45]/.test(s)) return true;
+  if (/claude-[45]/.test(s)) return true;
+  return false;
+}

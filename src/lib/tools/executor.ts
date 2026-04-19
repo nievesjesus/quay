@@ -28,7 +28,21 @@ export interface ExecContext {
   session: Session;
 }
 
-type Handler = (args: Record<string, unknown>, ctx: ExecContext) => Promise<string>;
+export interface HandlerResult {
+  content: string;
+  image?: string;
+}
+
+type Handler = (
+  args: Record<string, unknown>,
+  ctx: ExecContext,
+) => Promise<string | HandlerResult>;
+
+async function isVisionModeEnabled(): Promise<boolean> {
+  const got = await chrome.storage.local.get(SETTINGS_KEY);
+  const s = got[SETTINGS_KEY] as Partial<Settings> | undefined;
+  return s?.visionMode === true;
+}
 
 function wrapUntrusted(text: string, url?: string): string {
   const label = url ? ` url="${url}"` : "";
@@ -515,19 +529,22 @@ const handlers: Record<string, Handler> = {
       format: "jpeg",
       quality: 40,
     });
-    // Store the image on the tab for later retrieval by the UI, but do NOT
-    // return the base64 to the model — it would explode the context window.
     await exec(tabId, (d: string) => {
       const g = window as unknown as { __quay?: { lastScreenshot?: string } };
       g.__quay = { ...(g.__quay ?? {}), lastScreenshot: d };
     }, [dataUrl]);
-    return JSON.stringify({
+    const vision = await isVisionModeEnabled();
+    const payload = {
       ok: true,
       url: tab.url,
       title: tab.title,
       bytes: Math.round((dataUrl.length * 3) / 4),
-      note: "Screenshot captured. The image itself is not attached to the context; call read_page or list_clickables to inspect the page content.",
-    });
+      note: vision
+        ? "Screenshot attached below as an image. Reason about what you see and act accordingly."
+        : "Screenshot captured. The image is not attached to the context; call read_page or list_clickables to inspect the page content.",
+    };
+    const content = JSON.stringify(payload);
+    return vision ? { content, image: dataUrl } : content;
   },
 
   async open_tab(args, ctx) {
@@ -703,14 +720,15 @@ const handlers: Record<string, Handler> = {
 export async function executeTool(
   call: ToolCall,
   ctx: ExecContext,
-): Promise<{ content: string; isError: boolean }> {
+): Promise<{ content: string; isError: boolean; image?: string }> {
   const handler = handlers[call.name];
   if (!handler) {
     return { content: `Unknown tool: ${call.name}`, isError: true };
   }
   try {
     const out = await handler(call.arguments ?? {}, ctx);
-    return { content: out, isError: false };
+    if (typeof out === "string") return { content: out, isError: false };
+    return { content: out.content, isError: false, image: out.image };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { content: `Error: ${msg}`, isError: true };

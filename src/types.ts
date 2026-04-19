@@ -18,6 +18,7 @@ export interface ModelInfo {
   contextWindow?: number;
   inputCostPer1M?: number;
   outputCostPer1M?: number;
+  supportsVision?: boolean;
 }
 
 export type Role = "system" | "user" | "assistant" | "tool";
@@ -33,6 +34,7 @@ export interface ToolResult {
   name: string;
   content: string;
   isError?: boolean;
+  image?: string;
 }
 
 export interface ChatMessage {
@@ -106,6 +108,7 @@ export interface Settings {
   maxAutonomousSteps: number;
   toolWhitelist: string[];
   planFirst: boolean;
+  visionMode: boolean;
   webSearch: WebSearchConfig;
 }
 
@@ -134,6 +137,7 @@ export type BgRequest =
   | { type: "LIST_SESSIONS" }
   | { type: "GET_SESSION_FOR_TAB"; tabId: number }
   | { type: "CREATE_SESSION"; tabId: number; title?: string }
+  | { type: "CREATE_FRESH_SESSION"; tabId: number; title?: string }
   | { type: "CLOSE_SESSION"; sessionId: string }
   | { type: "RENAME_SESSION"; sessionId: string; title: string }
   | { type: "RESOLVE_ACTIVE_SESSION" };

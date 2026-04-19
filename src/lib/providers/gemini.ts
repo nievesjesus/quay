@@ -20,6 +20,16 @@ function toGeminiContents(messages: ChatMessage[]) {
           },
         ],
       });
+      if (m.toolResult.image) {
+        const { mediaType, data } = splitDataUrl(m.toolResult.image);
+        out.push({
+          role: "user",
+          parts: [
+            { text: "Screenshot attached from the previous tool call:" },
+            { inlineData: { mimeType: mediaType, data } },
+          ],
+        });
+      }
     } else if (m.role === "assistant" && m.toolCalls?.length) {
       const parts: Array<Record<string, unknown>> = [];
       if (m.content) parts.push({ text: m.content });
@@ -52,11 +62,15 @@ export const gemini: Provider = {
     };
     return data.models
       .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
-      .map<ModelInfo>((m) => ({
-        id: m.name.replace(/^models\//, ""),
-        name: m.displayName ?? m.name,
-        contextWindow: m.inputTokenLimit,
-      }));
+      .map<ModelInfo>((m) => {
+        const id = m.name.replace(/^models\//, "");
+        return {
+          id,
+          name: m.displayName ?? m.name,
+          contextWindow: m.inputTokenLimit,
+          supportsVision: geminiModelHasVision(id),
+        };
+      });
   },
   async chat(apiKey, req: ChatRequest): Promise<ChatResponse> {
     const body: Record<string, unknown> = {
@@ -128,3 +142,17 @@ export const gemini: Provider = {
     };
   },
 };
+
+function splitDataUrl(dataUrl: string): { mediaType: string; data: string } {
+  const m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
+  if (!m) return { mediaType: "image/jpeg", data: dataUrl };
+  return { mediaType: m[1], data: m[2] };
+}
+
+function geminiModelHasVision(id: string): boolean {
+  const s = id.toLowerCase();
+  if (/embedding|aqa|text-bison|imagen/.test(s)) return false;
+  if (/gemini-1\.0/.test(s)) return false;
+  if (/gemini-(1\.5|2\.|2-|3\.|3-|pro|flash|ultra)/.test(s)) return true;
+  return false;
+}

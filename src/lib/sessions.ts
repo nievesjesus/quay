@@ -106,6 +106,27 @@ export async function findSessionByGroup(
   return Object.values(map).find((s) => s.groupId === groupId) ?? null;
 }
 
+export async function createFreshSessionFromTab(
+  tabId: number,
+  title?: string,
+): Promise<Session> {
+  const tab = await chrome.tabs.get(tabId);
+  const alreadyGrouped = tab.groupId != null && tab.groupId !== -1;
+  if (!alreadyGrouped) {
+    return createSessionFromTab(tabId, title);
+  }
+  const url = tab.url && /^https?:|^file:/i.test(tab.url) ? tab.url : undefined;
+  const spawned = await chrome.tabs.create({
+    url,
+    active: true,
+    windowId: tab.windowId,
+  });
+  if (!spawned.id) {
+    throw new Error("Could not open a new tab for the session");
+  }
+  return createSessionFromTab(spawned.id, title);
+}
+
 export async function createSessionFromTab(
   tabId: number,
   title?: string,

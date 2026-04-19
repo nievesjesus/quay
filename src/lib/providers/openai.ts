@@ -14,6 +14,18 @@ function toOpenAiMessages(messages: ChatMessage[], system?: string) {
         tool_call_id: m.toolResult.toolCallId,
         content: m.toolResult.content,
       });
+      if (m.toolResult.image) {
+        out.push({
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Screenshot attached from the previous tool call:",
+            },
+            { type: "image_url", image_url: { url: m.toolResult.image } },
+          ],
+        });
+      }
     } else if (m.role === "assistant" && m.toolCalls?.length) {
       out.push({
         role: "assistant",
@@ -41,7 +53,11 @@ export const openai: Provider = {
     const data = (await res.json()) as { data: Array<{ id: string }> };
     return data.data
       .filter((m) => /gpt|o\d/i.test(m.id))
-      .map<ModelInfo>((m) => ({ id: m.id, name: m.id }));
+      .map<ModelInfo>((m) => ({
+        id: m.id,
+        name: m.id,
+        supportsVision: openaiModelHasVision(m.id),
+      }));
   },
   async chat(apiKey, req: ChatRequest): Promise<ChatResponse> {
     const body: Record<string, unknown> = {
@@ -111,4 +127,12 @@ function safeJson(s: string): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+function openaiModelHasVision(id: string): boolean {
+  const s = id.toLowerCase();
+  if (/^(gpt-4o|chatgpt-4o|gpt-4\.1|gpt-4-turbo|gpt-4-vision)/.test(s)) return true;
+  if (/^gpt-5/.test(s)) return true;
+  if (/^o[134]/.test(s) && !/-mini-text/.test(s)) return true;
+  return false;
 }
