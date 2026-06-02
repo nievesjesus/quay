@@ -1,5 +1,5 @@
-import type { BgRequest, BgResponse } from "@/types";
-import { executeTool } from "@/lib/tools/executor";
+import type { BgRequest, BgResponse, Settings } from "@/types";
+import { executeTool, setSessionGlow } from "@/lib/tools/executor";
 import {
   closeSession,
   createFreshSessionFromTab,
@@ -23,6 +23,19 @@ import { runMigration } from "@/lib/migration";
 
 const SIDE_PANEL_PATH = "src/sidepanel/index.html";
 const PENDING_SEED_KEY = "quay.pendingSeed";
+const SETTINGS_KEY = "quay.settings";
+
+async function getCursorSettings(): Promise<{
+  showCursor: boolean;
+  cursorDurationMs: number;
+}> {
+  const got = await chrome.storage.local.get(SETTINGS_KEY);
+  const s = got[SETTINGS_KEY] as Partial<Settings> | undefined;
+  return {
+    showCursor: s?.showCursor !== false,
+    cursorDurationMs: s?.cursorSpeed === "cinematic" ? 600 : 280,
+  };
+}
 
 const MENU = {
   selection: "quay-ask-selection",
@@ -132,8 +145,27 @@ chrome.runtime.onMessage.addListener((message: BgRequest, _sender, sendResponse)
           const session = await getSession(message.sessionId);
           if (!session) return { ok: false, error: "Session not found" };
           await updateSession(session.id, {});
-          const result = await executeTool(message.call, { session });
+          // Cursor visualization is interactive only: the headless onAlarm path
+          // below never sets it, so scheduled recipes incur no animation latency.
+          const settings = await getCursorSettings();
+          const result = await executeTool(message.call, {
+            session,
+            showCursor: settings.showCursor,
+            cursorDurationMs: settings.cursorDurationMs,
+          });
           return { ok: true, result };
+        }
+        case "SET_GLOW": {
+          const session = await getSession(message.sessionId);
+          if (!session) return { ok: false, error: "Session not found" };
+          // Respect the cursor toggle: glow only when visualization is on.
+          // Removal (on:false) always runs so a stale glow can't get stuck.
+          if (message.on) {
+            const { showCursor } = await getCursorSettings();
+            if (!showCursor) return { ok: true };
+          }
+          await setSessionGlow(session, message.on);
+          return { ok: true };
         }
         case "LIST_SESSIONS":
           return { ok: true, result: await listSessions() };

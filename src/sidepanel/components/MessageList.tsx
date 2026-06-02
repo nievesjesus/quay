@@ -177,6 +177,14 @@ const TOOL_ICONS: Record<string, string> = {
   forget: "☓",
   list_memory: "◈",
   wait: "⏱",
+  wait_for: "⏳",
+  hover: "⊙",
+  press_key: "⏎",
+  exec_js: "ƒ",
+  extract_structured: "⊞",
+  web_search: "⌕",
+  do_sequence: "⛓",
+  fill_form: "▦",
 };
 
 function summarizeCall(call: ToolCall): string {
@@ -203,8 +211,28 @@ function summarizeCall(call: ToolCall): string {
       return a.includeLinks ? "with links" : "";
     case "list_clickables":
       return a.limit ? `limit ${a.limit}` : "";
+    case "wait_for":
+      return truncate(
+        String(a.selector ?? a.textContains ?? ""),
+        28,
+      );
+    case "do_sequence":
+      return Array.isArray(a.actions) ? `${a.actions.length} steps` : "";
+    case "fill_form":
+      return Array.isArray(a.fields) ? `${a.fields.length} fields` : "";
     default:
       return "";
+  }
+}
+
+/** True when a click_element result reports it changed nothing on the page. */
+function isNoOpClick(call: ToolCall, result: ToolResult | null): boolean {
+  if (!result || result.isError || call.name !== "click_element") return false;
+  try {
+    const parsed = JSON.parse(result.content) as { ok?: boolean; changed?: boolean };
+    return parsed.ok === true && parsed.changed === false;
+  } catch {
+    return false;
   }
 }
 
@@ -213,6 +241,7 @@ function ToolChip({ call, result }: { call: ToolCall; result: ToolResult | null 
   const icon = TOOL_ICONS[call.name] ?? "⚙";
   const summary = summarizeCall(call);
   const state = result ? (result.isError ? "err" : "ok") : "run";
+  const noOp = isNoOpClick(call, result);
 
   return (
     <div className={`chip state-${state}`}>
@@ -225,6 +254,11 @@ function ToolChip({ call, result }: { call: ToolCall; result: ToolResult | null 
         </span>
         <span className="chip-name">{call.name}</span>
         {summary ? <span className="chip-summary">{summary}</span> : null}
+        {noOp ? (
+          <span className="chip-badge" title="The click ran but nothing on the page changed.">
+            no change
+          </span>
+        ) : null}
         <span className="chip-chev">{open ? "▾" : "▸"}</span>
       </button>
       {open ? (

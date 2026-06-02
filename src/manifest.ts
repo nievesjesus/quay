@@ -3,7 +3,7 @@ import { defineManifest } from "@crxjs/vite-plugin";
 export default defineManifest({
   manifest_version: 3,
   name: "Quay",
-  version: "0.1.0",
+  version: "0.2.0",
   description: "Chat with the current page or let it browse for you. Bring your own key — OpenAI, Anthropic, Gemini — or go local with Ollama.",
   minimum_chrome_version: "116",
   icons: {

@@ -1,6 +1,6 @@
 {
   "name": "quay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Quay — open-source Chrome side-panel AI with autonomous browsing, multi-provider LLMs, per-tab-group sessions, recording & scheduled recipes.",
   "private": true,
   "type": "module",
