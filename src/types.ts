@@ -109,6 +109,10 @@ export interface Settings {
   toolWhitelist: string[];
   planFirst: boolean;
   visionMode: boolean;
+  /** Show the animated on-screen cursor while Quay interacts with a page. */
+  showCursor?: boolean;
+  /** Cursor travel feel: "subtle" (fast) or "cinematic" (slow). */
+  cursorSpeed?: "subtle" | "cinematic";
   webSearch: WebSearchConfig;
 }
 
@@ -134,6 +138,7 @@ export interface Session {
 
 export type BgRequest =
   | { type: "EXEC_TOOL"; call: ToolCall; sessionId: string }
+  | { type: "SET_GLOW"; sessionId: string; on: boolean }
   | { type: "LIST_SESSIONS" }
   | { type: "GET_SESSION_FOR_TAB"; tabId: number }
   | { type: "CREATE_SESSION"; tabId: number; title?: string }

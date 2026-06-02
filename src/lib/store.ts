@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS: Settings = {
   toolWhitelist: [],
   planFirst: false,
   visionMode: false,
+  showCursor: true,
+  cursorSpeed: "subtle",
   webSearch: {
     mode: "off",
     tavilyApiKey: "",

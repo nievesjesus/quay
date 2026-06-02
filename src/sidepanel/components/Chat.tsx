@@ -29,6 +29,60 @@ import SensitiveBanner from "./SensitiveBanner";
 import type { ChatMessage, ToolCall } from "@/types";
 import { getUsage } from "@/lib/usage/tracker";
 
+function actionLabel(call: ToolCall): string {
+  const a = (call.arguments ?? {}) as Record<string, unknown>;
+  const target =
+    typeof a.index === "number"
+      ? `#${a.index}`
+      : typeof a.selector === "string"
+        ? a.selector
+        : "";
+  switch (call.name) {
+    case "read_page":
+      return "Reading the page…";
+    case "list_clickables":
+      return "Scanning interactive elements…";
+    case "click_element":
+      return `Clicking ${target}…`;
+    case "type_text":
+      return `Typing into ${target}…`;
+    case "hover":
+      return `Hovering ${target}…`;
+    case "press_key":
+      return `Pressing ${String(a.key ?? "key")}…`;
+    case "scroll":
+      return "Scrolling…";
+    case "screenshot":
+      return "Taking a screenshot…";
+    case "open_tab":
+      return "Opening a tab…";
+    case "switch_tab":
+      return "Switching tab…";
+    case "close_tab":
+      return "Closing a tab…";
+    case "extract_structured":
+      return "Extracting data…";
+    case "exec_js":
+      return "Running a script…";
+    case "get_console_logs":
+      return "Reading console logs…";
+    case "web_search":
+      return `Searching the web${a.query ? `: ${String(a.query)}` : ""}…`;
+    case "wait_for":
+      return "Waiting for the page…";
+    case "wait":
+      return "Waiting…";
+    case "do_sequence":
+      return "Running a sequence of actions…";
+    case "fill_form":
+      return "Filling the form…";
+    case "remember":
+      return "Saving to memory…";
+    default:
+      return `Running ${call.name}…`;
+  }
+}
+
 export default function Chat() {
   const messages = useActiveMessages();
   const activeSession = useActiveSession();
@@ -44,6 +98,7 @@ export default function Chat() {
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [action, setAction] = useState<ToolCall | null>(null);
   const [showMemory, setShowMemory] = useState(false);
   const [showRecipes, setShowRecipes] = useState(false);
   const recording = useStore((s) => s.recording);
@@ -126,6 +181,7 @@ export default function Chat() {
           new Promise<ApprovalDecision>((resolve) => setApproval({ calls, resolve })),
         onPlanProposed: (plan) =>
           new Promise<boolean>((resolve) => setPlanReview({ plan, resolve })),
+        onAction: (call) => setAction(call),
         signal: ctrl.signal,
       });
     } catch (err) {
@@ -133,6 +189,7 @@ export default function Chat() {
     } finally {
       abortRef.current = null;
       setRunning(false);
+      setAction(null);
     }
   };
 
@@ -258,7 +315,7 @@ export default function Chat() {
         {running ? (
           <div className="thinking">
             <span className="thinking-dots"><span>·</span><span>·</span><span>·</span></span>
-            <span>Working…</span>
+            <span>{action ? actionLabel(action) : "Working…"}</span>
           </div>
         ) : null}
       </div>

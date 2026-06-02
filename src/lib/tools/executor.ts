@@ -3,6 +3,7 @@ import { setMemory, deleteMemory, listMemory } from "@/lib/context/memory";
 import { enablePanelForTab, focusRootTab } from "@/lib/sessions";
 import { installInterceptor } from "./interceptor";
 import { ollamaSearch, tavilySearch } from "./search";
+import { pageMoveCursorToTarget, pageSetCursorVisible, pageSetGlow, GLOW_COLOR } from "./cursor";
 
 const SETTINGS_KEY = "quay.settings";
 const DEFAULT_WEB_SEARCH: WebSearchConfig = {
@@ -26,6 +27,10 @@ async function loadWebSearchConfig(): Promise<{
 
 export interface ExecContext {
   session: Session;
+  /** When true, animate the on-screen cursor before interaction tools. */
+  showCursor?: boolean;
+  /** Cursor travel duration in ms (ignored when showCursor is false). */
+  cursorDurationMs?: number;
 }
 
 export interface HandlerResult {
@@ -117,6 +122,54 @@ async function waitForTabLoad(tabId: number, timeoutMs = 10_000): Promise<void> 
   }
 }
 
+/**
+ * Toggle the brand-colored active glow on every tab in a session. Used by the
+ * agent loop to signal "Quay is working on this tab group" for the duration of
+ * a turn. Best-effort — never throws.
+ */
+export async function setSessionGlow(session: Session, on: boolean): Promise<void> {
+  const ids = new Set<number>();
+  if (session.groupId !== -1) {
+    try {
+      const grouped = await chrome.tabs.query({ groupId: session.groupId });
+      for (const t of grouped) if (t.id) ids.add(t.id);
+    } catch {
+      /* ignore */
+    }
+  }
+  if (session.rootTabId) ids.add(session.rootTabId);
+  // Fallback: if nothing resolved via the group, glow the focused tab so the
+  // signal still shows even for ungrouped / single-tab sessions.
+  if (ids.size === 0) {
+    const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (active?.id) ids.add(active.id);
+  }
+  await Promise.all(
+    [...ids].map((id) => exec(id, pageSetGlow, [on, GLOW_COLOR]).catch(() => {})),
+  );
+}
+
+/** Animate the on-screen cursor to a target before acting. Cosmetic — never throws. */
+async function moveCursor(
+  tabId: number,
+  ctx: ExecContext,
+  index: number | null,
+  selector: string | null,
+  kind: "click" | "type" | "hover",
+): Promise<void> {
+  if (!ctx.showCursor) return;
+  try {
+    await exec(tabId, pageMoveCursorToTarget, [
+      index,
+      selector,
+      kind,
+      ctx.cursorDurationMs ?? 280,
+    ]);
+  } catch {
+    /* cursor is cosmetic; ignore failures */
+  }
+}
+
 /* --- in-page functions (serialized into the tab) --- */
 
 function pageRead(includeLinks: boolean) {
@@ -154,12 +207,10 @@ function pageRead(includeLinks: boolean) {
   };
 }
 
-function pageListClickables(limit: number) {
+function pageListClickables(limit: number, query: string, viewportOnly: boolean) {
   const SELECTOR =
     'a[href], button, input:not([type="hidden"]), select, textarea, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="radio"], [contenteditable="true"], [onclick]';
-  const g = window as unknown as { __quay?: { els: Element[] } };
-  const els: Element[] = [];
-  const out: Array<Record<string, unknown>> = [];
+  const g = window as unknown as { __quay?: { els?: Element[]; lastScreenshot?: string } };
   const isVisible = (el: Element): boolean => {
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) return false;
@@ -171,25 +222,62 @@ function pageListClickables(limit: number) {
     const c = (s || "").replace(/\s+/g, " ").trim();
     return c.length > n ? c.slice(0, n) + "…" : c;
   };
+  const vh = window.innerHeight || 0;
+  const vw = window.innerWidth || 0;
+  const q = (query || "").toLowerCase();
+  // Rank: visible-and-prominent first so the most useful targets survive the
+  // limit. In-viewport beats off-screen; real controls beat generic [onclick].
+  const tagScore = (el: Element): number => {
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute("role");
+    if (tag === "button" || tag === "a" || tag === "input" || tag === "textarea" || tag === "select")
+      return 3;
+    if (role === "button" || role === "link") return 3;
+    if (role === "tab" || role === "menuitem") return 2;
+    return 1;
+  };
+  type Cand = { el: Element; top: number; text: string; inVp: boolean; score: number };
+  const cands: Cand[] = [];
   for (const el of Array.from(document.querySelectorAll(SELECTOR))) {
     if (!isVisible(el)) continue;
-    if (out.length >= limit) break;
     const rect = el.getBoundingClientRect();
-    const h = el as HTMLElement;
+    const inVp = rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+    if (viewportOnly && !inVp) continue;
+    const text = trim(
+      (el as HTMLElement).innerText ||
+        el.getAttribute("aria-label") ||
+        el.getAttribute("title") ||
+        "",
+      140,
+    );
+    if (q) {
+      const hay = (
+        text +
+        " " +
+        (el.getAttribute("name") || "") +
+        " " +
+        (el.getAttribute("placeholder") || "")
+      ).toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
+    let score = tagScore(el);
+    if (inVp) score += 3;
+    if (text) score += 1;
+    cands.push({ el, top: rect.top, text, inVp, score });
+  }
+  cands.sort((a, b) => b.score - a.score || a.top - b.top);
+
+  const els: Element[] = [];
+  const out: Array<Record<string, unknown>> = [];
+  for (const c of cands) {
+    if (out.length >= limit) break;
+    const el = c.el;
     const item: Record<string, unknown> = {
       index: out.length,
       tag: el.tagName.toLowerCase(),
       role: el.getAttribute("role"),
-      text: trim(
-        h.innerText || el.getAttribute("aria-label") || el.getAttribute("title") || "",
-        140,
-      ),
-      rect: {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
-        w: Math.round(rect.width),
-        h: Math.round(rect.height),
-      },
+      text: c.text,
+      vp: c.inVp,
     };
     if (el instanceof HTMLAnchorElement && el.href) item.href = el.href;
     if (el instanceof HTMLInputElement) {
@@ -200,7 +288,7 @@ function pageListClickables(limit: number) {
     out.push(item);
     els.push(el);
   }
-  g.__quay = { els };
+  g.__quay = { ...(g.__quay ?? {}), els };
   const hasPassword = !!document.querySelector('input[type="password"]');
   const hasCaptcha = !!document.querySelector(
     'iframe[src*="recaptcha"], iframe[src*="hcaptcha"], [class*="captcha" i], [id*="captcha" i], div[data-sitekey]',
@@ -216,63 +304,145 @@ function pageListClickables(limit: number) {
   };
 }
 
-function cssPathOf(el: Element): string {
-  const parts: string[] = [];
-  let cur: Element | null = el;
-  while (cur && cur.nodeType === 1 && parts.length < 10) {
-    let sel = cur.nodeName.toLowerCase();
-    if (cur.id) {
-      sel += `#${CSS.escape(cur.id)}`;
-      parts.unshift(sel);
-      break;
+/**
+ * Unified interaction function for click / type / hover. Runs in the page via
+ * executeScript({func}), which serializes ONLY this function's body and
+ * re-evaluates it in the page scope — so it MUST be fully self-contained and
+ * may not reference any module-level helper (doing so ReferenceErrors in the
+ * page). resolveBy + cssPathOf are therefore inlined as nested functions.
+ *
+ * For "click" it also arms a short MutationObserver and reports `changed`, so
+ * the agent can tell a real click from a no-op on a disabled/inert control.
+ */
+async function pageInteract(
+  op: "click" | "type" | "hover",
+  index: number | null,
+  selector: string | null,
+  text: string,
+  submit: boolean,
+): Promise<Record<string, unknown>> {
+  const resolveBy = (
+    idx: number | null,
+    sel: string | null,
+  ): { el: Element | null; error: string | null } => {
+    if (sel) {
+      const e = document.querySelector(sel);
+      if (!e) return { el: null, error: `No element for selector "${sel}"` };
+      return { el: e, error: null };
     }
-    const testid = cur.getAttribute("data-testid");
-    const name = cur.getAttribute("name");
-    if (testid) {
-      sel += `[data-testid="${testid}"]`;
-      parts.unshift(sel);
-      break;
+    if (typeof idx === "number") {
+      const g = window as unknown as { __quay?: { els?: Element[] } };
+      const e = g.__quay?.els?.[idx];
+      if (!e || !e.isConnected) return { el: null, error: `No element at index ${idx}` };
+      return { el: e, error: null };
     }
-    if (name) {
-      sel += `[name="${name}"]`;
-    }
-    const parent: Element | null = cur.parentElement;
-    if (parent) {
-      const siblings = Array.from(parent.children).filter(
-        (s) => s.nodeName === (cur as Element).nodeName,
-      );
-      if (siblings.length > 1) {
-        const i = siblings.indexOf(cur) + 1;
-        sel += `:nth-of-type(${i})`;
+    return { el: null, error: "Need either index or selector" };
+  };
+
+  const cssPathOf = (el: Element): string => {
+    const parts: string[] = [];
+    let cur: Element | null = el;
+    while (cur && cur.nodeType === 1 && parts.length < 10) {
+      let sel = cur.nodeName.toLowerCase();
+      if (cur.id) {
+        sel += `#${CSS.escape(cur.id)}`;
+        parts.unshift(sel);
+        break;
       }
+      const testid = cur.getAttribute("data-testid");
+      const name = cur.getAttribute("name");
+      if (testid) {
+        sel += `[data-testid="${testid}"]`;
+        parts.unshift(sel);
+        break;
+      }
+      if (name) sel += `[name="${name}"]`;
+      const parent: Element | null = cur.parentElement;
+      if (parent) {
+        const siblings = Array.from(parent.children).filter(
+          (s) => s.nodeName === (cur as Element).nodeName,
+        );
+        if (siblings.length > 1) {
+          const i = siblings.indexOf(cur) + 1;
+          sel += `:nth-of-type(${i})`;
+        }
+      }
+      parts.unshift(sel);
+      cur = parent;
     }
-    parts.unshift(sel);
-    cur = parent;
-  }
-  return parts.join(" > ");
-}
+    return parts.join(" > ");
+  };
 
-function resolveBy(index: number | null, selector: string | null) {
-  if (selector) {
-    const el = document.querySelector(selector);
-    if (!el) return { el: null as Element | null, error: `No element for selector "${selector}"` };
-    return { el, error: null as string | null };
-  }
-  if (typeof index === "number") {
-    const g = window as unknown as { __quay?: { els: Element[] } };
-    const el = g.__quay?.els?.[index];
-    if (!el || !el.isConnected) return { el: null as Element | null, error: `No element at index ${index}` };
-    return { el, error: null as string | null };
-  }
-  return { el: null as Element | null, error: "Need either index or selector" };
-}
-
-function pageClick(index: number | null, selector: string | null) {
   const r = resolveBy(index, selector);
   if (!r.el) return { ok: false, error: r.error };
   const el = r.el;
-  (el as HTMLElement).scrollIntoView({ block: "center" });
   const path = cssPathOf(el);
+
+  if (op === "hover") {
+    (el as HTMLElement).scrollIntoView({ block: "center" });
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    for (const type of ["mouseover", "mouseenter", "mousemove"]) {
+      el.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+      );
+    }
+    return { ok: true, selector: path };
+  }
+
+  if (op === "type") {
+    if (el instanceof HTMLSelectElement) {
+      const select = el;
+      select.scrollIntoView({ block: "center" });
+      let match: HTMLOptionElement | null = null;
+      const opts = Array.from(select.options);
+      for (const o of opts) {
+        if (o.value === text || o.textContent?.trim() === text) { match = o; break; }
+      }
+      if (!match) {
+        const lc = text.toLowerCase();
+        for (const o of opts) {
+          if (o.textContent?.toLowerCase().includes(lc)) { match = o; break; }
+        }
+      }
+      if (!match) return { ok: false, error: `No <option> matching "${text}"` };
+      select.value = match.value;
+      select.dispatchEvent(new Event("input", { bubbles: true }));
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      return { ok: true, selector: path, selected: match.textContent?.trim(), value: match.value };
+    }
+
+    const t = el as HTMLElement;
+    t.scrollIntoView({ block: "center" });
+    t.focus();
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      const proto =
+        el instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      setter?.call(el, text);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      if (submit) {
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }),
+        );
+        (el as HTMLInputElement).form?.requestSubmit?.();
+      }
+      return { ok: true, selector: path };
+    }
+    if (t.isContentEditable) {
+      t.innerText = text;
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+      return { ok: true, selector: path };
+    }
+    return { ok: false, error: "Element is not typeable" };
+  }
+
+  // op === "click": arm a short mutation watch so we can report no-op clicks.
+  (el as HTMLElement).scrollIntoView({ block: "center" });
   const label = (
     (el as HTMLElement).innerText ||
     el.getAttribute("aria-label") ||
@@ -281,68 +451,168 @@ function pageClick(index: number | null, selector: string | null) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);
+  let mutations = 0;
+  const obs = new MutationObserver((records) => {
+    mutations += records.length;
+  });
+  obs.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
+  const urlBefore = location.href;
   (el as HTMLElement).click();
-  return { ok: true, selector: path, label };
+  await new Promise<void>((res) => setTimeout(res, 180));
+  obs.disconnect();
+  const changed = mutations > 0 || location.href !== urlBefore;
+  return { ok: true, selector: path, label, changed, mutations };
 }
 
-function pageType(
-  index: number | null,
-  selector: string | null,
-  text: string,
-  submit: boolean,
-) {
-  const r = resolveBy(index, selector);
-  if (!r.el) return { ok: false, error: r.error };
-  const el = r.el;
-  const path = cssPathOf(el);
-
-  if (el instanceof HTMLSelectElement) {
-    const select = el;
-    select.scrollIntoView({ block: "center" });
-    let match: HTMLOptionElement | null = null;
-    const opts = Array.from(select.options);
-    for (const o of opts) {
-      if (o.value === text || o.textContent?.trim() === text) { match = o; break; }
+/**
+ * Poll the page until a condition holds (or times out). Self-contained;
+ * runs in the page via executeScript. Used by the wait_for tool to bridge the
+ * gap between navigation completing and SPA content actually rendering.
+ */
+async function pageWaitFor(opts: {
+  selector?: string;
+  textContains?: string;
+  gone?: boolean;
+  stableMs?: number;
+  timeoutMs?: number;
+}): Promise<Record<string, unknown>> {
+  const timeout = Math.min(30_000, Math.max(100, opts.timeoutMs ?? 8_000));
+  const interval = 120;
+  const stable = Math.max(0, opts.stableMs ?? 0);
+  const start = Date.now();
+  const needle = (opts.textContains ?? "").toLowerCase();
+  const check = (): boolean => {
+    if (opts.selector) {
+      const el = document.querySelector(opts.selector);
+      if (opts.gone) return !el;
+      if (!el) return false;
+      if (needle) return (el.textContent || "").toLowerCase().includes(needle);
+      return true;
     }
-    if (!match) {
-      const lc = text.toLowerCase();
-      for (const o of opts) {
-        if (o.textContent?.toLowerCase().includes(lc)) { match = o; break; }
+    if (needle) {
+      const has = (document.body?.innerText || "").toLowerCase().includes(needle);
+      return opts.gone ? !has : has;
+    }
+    return true;
+  };
+  let matchedAt = -1;
+  for (;;) {
+    if (check()) {
+      if (!stable) return { ok: true, matched: true, waitedMs: Date.now() - start };
+      if (matchedAt < 0) matchedAt = Date.now();
+      else if (Date.now() - matchedAt >= stable) {
+        return { ok: true, matched: true, waitedMs: Date.now() - start };
       }
+    } else {
+      matchedAt = -1;
     }
-    if (!match) return { ok: false, error: `No <option> matching "${text}"` };
-    select.value = match.value;
-    select.dispatchEvent(new Event("input", { bubbles: true }));
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    return { ok: true, selector: path, selected: match.textContent?.trim(), value: match.value };
+    if (Date.now() - start > timeout) {
+      return { ok: false, matched: false, timedOut: true, waitedMs: Date.now() - start };
+    }
+    await new Promise<void>((res) => setTimeout(res, interval));
   }
+}
 
-  const t = el as HTMLElement;
-  t.scrollIntoView({ block: "center" });
-  t.focus();
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+/**
+ * Fill several form fields in one pass. Self-contained (runs in the page).
+ * Matches by CSS selector or, failing that, by visible label / placeholder /
+ * name / aria-label. REFUSES password fields — login stays a user action.
+ */
+function pageFillForm(
+  fields: Array<{ selector?: string; label?: string; value: string }>,
+  submit: boolean,
+): Record<string, unknown> {
+  const norm = (s: string | null | undefined) =>
+    (s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const findField = (f: { selector?: string; label?: string }): Element | null => {
+    if (f.selector) return document.querySelector(f.selector);
+    const want = norm(f.label);
+    if (!want) return null;
+    const inputs = Array.from(
+      document.querySelectorAll("input:not([type=hidden]), textarea, select, [contenteditable=true]"),
+    );
+    for (const el of inputs) {
+      const id = (el as HTMLElement).id;
+      if (id) {
+        const lab = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+        if (lab && norm(lab.textContent).includes(want)) return el;
+      }
+      const parentLabel = el.closest("label");
+      if (parentLabel && norm(parentLabel.textContent).includes(want)) return el;
+    }
+    for (const el of inputs) {
+      if (
+        norm(el.getAttribute("placeholder")).includes(want) ||
+        norm(el.getAttribute("name")).includes(want) ||
+        norm(el.getAttribute("aria-label")).includes(want)
+      )
+        return el;
+    }
+    return null;
+  };
+  const setNative = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     const proto =
       el instanceof HTMLTextAreaElement
         ? HTMLTextAreaElement.prototype
         : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-    setter?.call(el, text);
+    setter?.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    if (submit) {
-      el.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }),
-      );
-      (el as HTMLInputElement).form?.requestSubmit?.();
+  };
+
+  const results: Array<Record<string, unknown>> = [];
+  let firstEl: Element | null = null;
+  for (const f of fields ?? []) {
+    const id = f.label ?? f.selector ?? "?";
+    const el = findField(f);
+    if (!el) {
+      results.push({ field: id, ok: false, error: "field not found" });
+      continue;
     }
-    return { ok: true, selector: path };
+    if (el instanceof HTMLInputElement && el.type === "password") {
+      results.push({ field: id, ok: false, error: "refused: password field — ask the user" });
+      continue;
+    }
+    (el as HTMLElement).scrollIntoView({ block: "center" });
+    if (el instanceof HTMLSelectElement) {
+      const opts = Array.from(el.options);
+      const lc = f.value.toLowerCase();
+      const match =
+        opts.find((o) => o.value === f.value || o.textContent?.trim() === f.value) ||
+        opts.find((o) => o.textContent?.toLowerCase().includes(lc));
+      if (!match) {
+        results.push({ field: id, ok: false, error: `no <option> matching "${f.value}"` });
+        continue;
+      }
+      el.value = match.value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      (el as HTMLElement).focus();
+      setNative(el, f.value);
+    } else if ((el as HTMLElement).isContentEditable) {
+      (el as HTMLElement).innerText = f.value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      results.push({ field: id, ok: false, error: "element is not fillable" });
+      continue;
+    }
+    if (!firstEl) firstEl = el;
+    results.push({ field: id, ok: true });
   }
-  if (t.isContentEditable) {
-    t.innerText = text;
-    t.dispatchEvent(new Event("input", { bubbles: true }));
-    return { ok: true, selector: path };
+
+  if (submit && firstEl) {
+    const form = (firstEl as HTMLInputElement).form;
+    if (form) (form.requestSubmit ? form.requestSubmit() : form.submit());
   }
-  return { ok: false, error: "Element is not typeable" };
+  const filled = results.filter((r) => r.ok).length;
+  return { ok: results.every((r) => r.ok), filled, submitted: submit && !!firstEl, results };
 }
 
 function pageScroll(dy: number) {
@@ -382,22 +652,6 @@ function pagePressKey(
     t.form?.requestSubmit?.();
   }
   return { ok: true };
-}
-
-function pageHover(index: number | null, selector: string | null) {
-  const r = resolveBy(index, selector);
-  if (!r.el) return { ok: false, error: r.error };
-  const el = r.el;
-  (el as HTMLElement).scrollIntoView({ block: "center" });
-  const rect = el.getBoundingClientRect();
-  const x = rect.left + rect.width / 2;
-  const y = rect.top + rect.height / 2;
-  for (const type of ["mouseover", "mouseenter", "mousemove"]) {
-    el.dispatchEvent(
-      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }),
-    );
-  }
-  return { ok: true, selector: cssPathOf(el) };
 }
 
 function pageReadLogs(filter: {
@@ -571,24 +825,36 @@ const handlers: Record<string, Handler> = {
     const tabId = await resolveTabId(args, ctx);
     await waitForTabLoad(tabId);
     const limit = typeof args.limit === "number" ? args.limit : 80;
-    const res = await exec(tabId, pageListClickables, [limit]);
+    const query = typeof args.query === "string" ? args.query : "";
+    const viewportOnly = args.viewportOnly === true;
+    const res = await exec(tabId, pageListClickables, [limit, query, viewportOnly]);
     return JSON.stringify(res);
   },
 
   async click_element(args, ctx) {
     const tabId = await resolveTabId(args, ctx);
-    const res = await exec(tabId, pageClick, [
-      typeof args.index === "number" ? args.index : null,
-      typeof args.selector === "string" ? args.selector : null,
+    const index = typeof args.index === "number" ? args.index : null;
+    const selector = typeof args.selector === "string" ? args.selector : null;
+    await moveCursor(tabId, ctx, index, selector, "click");
+    const res = await exec(tabId, pageInteract, [
+      "click",
+      index,
+      selector,
+      "",
+      false,
     ]);
     return JSON.stringify(res);
   },
 
   async type_text(args, ctx) {
     const tabId = await resolveTabId(args, ctx);
-    const res = await exec(tabId, pageType, [
-      typeof args.index === "number" ? args.index : null,
-      typeof args.selector === "string" ? args.selector : null,
+    const index = typeof args.index === "number" ? args.index : null;
+    const selector = typeof args.selector === "string" ? args.selector : null;
+    await moveCursor(tabId, ctx, index, selector, "type");
+    const res = await exec(tabId, pageInteract, [
+      "type",
+      index,
+      selector,
       String(args.text ?? ""),
       args.submit === true,
     ]);
@@ -608,6 +874,10 @@ const handlers: Record<string, Handler> = {
     if (!tab.windowId) throw new Error("Tab has no window");
     const wasActive = tab.active;
     if (!wasActive) await chrome.tabs.update(tabId, { active: true });
+    // Hide the decorative cursor so it never pollutes the capture / vision input.
+    if (ctx.showCursor) {
+      await exec(tabId, pageSetCursorVisible, [false]).catch(() => {});
+    }
     let dataUrl: string;
     try {
       dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
@@ -615,6 +885,9 @@ const handlers: Record<string, Handler> = {
         quality: 40,
       });
     } finally {
+      if (ctx.showCursor) {
+        await exec(tabId, pageSetCursorVisible, [true]).catch(() => {});
+      }
       if (!wasActive) await focusRootTab(ctx.session);
     }
     await exec(tabId, (d: string) => {
@@ -713,8 +986,10 @@ const handlers: Record<string, Handler> = {
 
   async press_key(args, ctx) {
     const tabId = await resolveTabId(args, ctx);
+    const index = typeof args.index === "number" ? args.index : null;
+    if (index !== null) await moveCursor(tabId, ctx, index, null, "click");
     const res = await exec(tabId, pagePressKey, [
-      typeof args.index === "number" ? args.index : null,
+      index,
       String(args.key ?? ""),
       {
         ctrl: args.ctrl === true,
@@ -728,10 +1003,10 @@ const handlers: Record<string, Handler> = {
 
   async hover(args, ctx) {
     const tabId = await resolveTabId(args, ctx);
-    const res = await exec(tabId, pageHover, [
-      typeof args.index === "number" ? args.index : null,
-      typeof args.selector === "string" ? args.selector : null,
-    ]);
+    const index = typeof args.index === "number" ? args.index : null;
+    const selector = typeof args.selector === "string" ? args.selector : null;
+    await moveCursor(tabId, ctx, index, selector, "hover");
+    const res = await exec(tabId, pageInteract, ["hover", index, selector, "", false]);
     return JSON.stringify(res);
   },
 
@@ -790,6 +1065,94 @@ const handlers: Record<string, Handler> = {
     return JSON.stringify({ waited: ms });
   },
 
+  async wait_for(args, ctx) {
+    const tabId = await resolveTabId(args, ctx);
+    const res = await exec(tabId, pageWaitFor, [
+      {
+        selector: typeof args.selector === "string" ? args.selector : undefined,
+        textContains:
+          typeof args.textContains === "string" ? args.textContains : undefined,
+        gone: args.gone === true,
+        stableMs: typeof args.stableMs === "number" ? args.stableMs : undefined,
+        timeoutMs: typeof args.timeoutMs === "number" ? args.timeoutMs : undefined,
+      },
+    ]);
+    return JSON.stringify(res);
+  },
+
+  async do_sequence(args, ctx) {
+    const actions = Array.isArray(args.actions)
+      ? (args.actions as Array<Record<string, unknown>>)
+      : [];
+    const MAP: Record<string, string> = {
+      click: "click_element",
+      type: "type_text",
+      hover: "hover",
+      press_key: "press_key",
+      scroll: "scroll",
+      wait: "wait",
+      wait_for: "wait_for",
+    };
+    const results: Array<Record<string, unknown>> = [];
+    let failedAt: number | null = null;
+    for (let i = 0; i < actions.length; i++) {
+      const step = actions[i] ?? {};
+      const type = String(step.type ?? "");
+      const toolName = MAP[type];
+      if (!toolName) {
+        results.push({ i, type, ok: false, error: `Unknown action type "${type}"` });
+        failedAt = i;
+        break;
+      }
+      const sub = handlers[toolName];
+      const out = await sub({ ...step, tabId: step.tabId ?? args.tabId }, ctx);
+      const content = typeof out === "string" ? out : out.content;
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        /* ignore */
+      }
+      results.push({ i, type, ...(parsed ?? { result: content }) });
+      if (parsed && parsed.ok === false) {
+        failedAt = i;
+        break;
+      }
+    }
+    return JSON.stringify({
+      ok: failedAt === null,
+      completed: results.length,
+      failedAt,
+      results,
+    });
+  },
+
+  async fill_form(args, ctx) {
+    const tabId = await resolveTabId(args, ctx);
+    const raw = Array.isArray(args.fields)
+      ? (args.fields as Array<Record<string, unknown>>)
+      : [];
+    const mem = await listMemory(ctx.session.id);
+    const memMap = new Map(mem.map((e) => [e.key, e.value]));
+    const fields = raw.map((f) => {
+      let value = typeof f.value === "string" ? f.value : "";
+      if (!value && typeof f.fromMemory === "string") {
+        value = memMap.get(f.fromMemory) ?? "";
+      }
+      return {
+        selector: typeof f.selector === "string" ? f.selector : undefined,
+        label: typeof f.label === "string" ? f.label : undefined,
+        value,
+      };
+    });
+    const submit = args.submit === true;
+    if (ctx.showCursor && fields[0]?.selector) {
+      await moveCursor(tabId, ctx, null, fields[0].selector, "type");
+    }
+    const res = await exec(tabId, pageFillForm, [fields, submit]);
+    return JSON.stringify(res);
+  },
+
   async web_search(args, _ctx) {
     const query = String(args.query ?? "").trim();
     if (!query) throw new Error("web_search: query is required");
@@ -820,6 +1183,12 @@ const handlers: Record<string, Handler> = {
   },
 };
 
+// Interaction tools that are safe to retry on a resolve-failure: the element
+// was never located, so no side effect occurred — re-attempting can't
+// double-submit. Other errors are NOT retried.
+const RETRYABLE_TOOLS = new Set(["click_element", "type_text", "hover"]);
+const RESOLVE_FAILURE = /No element (at index|for selector)|Need either index or selector/i;
+
 export async function executeTool(
   call: ToolCall,
   ctx: ExecContext,
@@ -828,14 +1197,45 @@ export async function executeTool(
   if (!handler) {
     return { content: `Unknown tool: ${call.name}`, isError: true };
   }
-  try {
-    const out = await handler(call.arguments ?? {}, ctx);
-    if (typeof out === "string") return { content: out, isError: false };
-    return { content: out.content, isError: false, image: out.image };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { content: `Error: ${msg}`, isError: true };
+  const maxAttempts = RETRYABLE_TOOLS.has(call.name) ? 2 : 1;
+  let lastResolveError = "";
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const out = await handler(call.arguments ?? {}, ctx);
+      const content = typeof out === "string" ? out : out.content;
+      if (attempt < maxAttempts) {
+        let parsed: { ok?: boolean; error?: string } | null = null;
+        try {
+          parsed = JSON.parse(content);
+        } catch {
+          /* not JSON — not a resolve-failure */
+        }
+        if (parsed?.ok === false && typeof parsed.error === "string" && RESOLVE_FAILURE.test(parsed.error)) {
+          lastResolveError = parsed.error;
+          await new Promise((r) => setTimeout(r, 220));
+          continue;
+        }
+      }
+      if (typeof out === "string") return { content: out, isError: false };
+      return { content: out.content, isError: false, image: out.image };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (attempt < maxAttempts && RESOLVE_FAILURE.test(msg)) {
+        lastResolveError = msg;
+        await new Promise((r) => setTimeout(r, 220));
+        continue;
+      }
+      return { content: `Error: ${msg}`, isError: true };
+    }
   }
+  return {
+    content: JSON.stringify({
+      ok: false,
+      error: lastResolveError,
+      note: "Element could not be resolved after a retry — call list_clickables again to refresh indexes.",
+    }),
+    isError: false,
+  };
 }
 
 export { TOOL_SCHEMAS, WRITING_TOOLS } from "./schemas";

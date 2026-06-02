@@ -542,6 +542,17 @@ body {
   white-space: nowrap;
   min-width: 0;
 }
+.chip-badge {
+  flex: none;
+  color: #8a5a00;
+  background: #fde9c7;
+  border: 1px solid #f3c982;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
 .chip-chev {
   color: var(--subtle);
   font-size: 9px;

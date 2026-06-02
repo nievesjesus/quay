@@ -16,12 +16,20 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
   {
     name: "list_clickables",
     description:
-      "List interactive elements (links, buttons, inputs) on the active tab with stable indexes that can be used with click_element or type_text.",
+      "List interactive elements (links, buttons, inputs) on the active tab with stable indexes for click_element / type_text. Results are ranked by relevance — in-viewport and real controls first — so the most useful targets survive the limit. Each item includes `vp` (true if currently in the viewport). Pass `query` to keep only elements whose text/name/placeholder contains it (great for finding a specific button), or `viewportOnly:true` to ignore off-screen elements.",
     parameters: {
       type: "object",
       properties: {
         tabId: { type: "number" },
         limit: { type: "number", description: "Max elements. Default 80." },
+        query: {
+          type: "string",
+          description: "Only return elements whose text/name/placeholder contains this (case-insensitive).",
+        },
+        viewportOnly: {
+          type: "boolean",
+          description: "Only return elements currently visible in the viewport. Default false.",
+        },
       },
     },
   },
@@ -161,6 +169,35 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
     },
   },
   {
+    name: "wait_for",
+    description:
+      "Wait until a condition holds on the page, then return — far better than a fixed `wait` for SPAs and async content. Provide a CSS `selector` and/or `textContains` (substring match, case-insensitive). Set `gone:true` to wait for it to DISAPPEAR (e.g. a loading spinner). Optional `stableMs` requires the condition to hold continuously for that long (settles flicker). Returns `{ matched, waitedMs }`, or `{ matched:false, timedOut:true }` if it never happened within `timeoutMs`. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        selector: { type: "string", description: "CSS selector to wait for." },
+        textContains: {
+          type: "string",
+          description:
+            "Substring to wait for (in the selector's text if given, else anywhere on the page).",
+        },
+        gone: {
+          type: "boolean",
+          description: "Wait for the selector/text to be ABSENT instead of present.",
+        },
+        stableMs: {
+          type: "number",
+          description: "Require the condition to hold continuously for this many ms.",
+        },
+        timeoutMs: {
+          type: "number",
+          description: "Give up after this many ms (default 8000, max 30000).",
+        },
+        tabId: { type: "number" },
+      },
+    },
+  },
+  {
     name: "get_console_logs",
     description:
       "Read recent console output and uncaught errors from the active tab (log/info/warn/error/debug), captured since the session started on that tab. Useful to debug the page, detect silent failures, or verify that a script ran.",
@@ -213,6 +250,72 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
         selector: { type: "string" },
         tabId: { type: "number" },
       },
+    },
+  },
+  {
+    name: "do_sequence",
+    description:
+      "Run several interaction steps in ONE call — use it for a known, linear flow (e.g. click a field → type → click submit) to cut round-trips. Steps run in order and STOP at the first failure (the response reports failedAt + per-step results). Each step still resolves elements live, so call list_clickables first and reference indexes, or use stable selectors. Requires one approval for the whole batch. Do NOT use it to explore — only when you already know the steps.",
+    parameters: {
+      type: "object",
+      properties: {
+        actions: {
+          type: "array",
+          description: "Ordered steps to execute.",
+          items: {
+            type: "object",
+            properties: {
+              type: {
+                type: "string",
+                enum: ["click", "type", "hover", "press_key", "scroll", "wait", "wait_for"],
+              },
+              index: { type: "number", description: "Element index (click/type/hover/press_key)." },
+              selector: { type: "string", description: "CSS selector alternative to index." },
+              text: { type: "string", description: "Text to type (type)." },
+              submit: { type: "boolean", description: "Press Enter after typing (type)." },
+              key: { type: "string", description: "Key to press (press_key)." },
+              dy: { type: "number", description: "Pixels to scroll (scroll)." },
+              ms: { type: "number", description: "Milliseconds to wait (wait)." },
+              textContains: { type: "string", description: "(wait_for) text to wait for." },
+              gone: { type: "boolean", description: "(wait_for) wait for selector/text to disappear." },
+            },
+            required: ["type"],
+          },
+        },
+        tabId: { type: "number" },
+      },
+      required: ["actions"],
+    },
+  },
+  {
+    name: "fill_form",
+    description:
+      "Fill multiple form fields in one call. Match each field by CSS `selector` or by `label` (matches a visible <label>, placeholder, name, or aria-label, case-insensitive). Set `value` directly, or `fromMemory` to pull a saved memory entry by key (e.g. 'profile.email'). REFUSES password fields — never use this to log in. Optionally `submit:true` to submit the form afterward. Returns per-field results.",
+    parameters: {
+      type: "object",
+      properties: {
+        fields: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              selector: { type: "string", description: "CSS selector for the field." },
+              label: {
+                type: "string",
+                description: "Field label / placeholder / name to match (if no selector).",
+              },
+              value: { type: "string", description: "Value to enter." },
+              fromMemory: {
+                type: "string",
+                description: "Memory key whose value to use instead of `value`.",
+              },
+            },
+          },
+        },
+        submit: { type: "boolean", description: "Submit the form after filling. Default false." },
+        tabId: { type: "number" },
+      },
+      required: ["fields"],
     },
   },
   {
@@ -307,4 +410,6 @@ export const WRITING_TOOLS = new Set<string>([
   "press_key",
   "hover",
   "exec_js",
+  "do_sequence",
+  "fill_form",
 ]);

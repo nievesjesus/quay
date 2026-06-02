@@ -297,6 +297,27 @@ export default function Settings() {
           />
           Require confirmation before writing actions
         </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={settings.showCursor !== false}
+            onChange={(e) => setOpt("showCursor", e.target.checked)}
+          />
+          Show on-screen cursor (visualize what Quay clicks and types)
+        </label>
+        <div className="row">
+          <label>Cursor speed</label>
+          <select
+            value={settings.cursorSpeed ?? "subtle"}
+            disabled={settings.showCursor === false}
+            onChange={(e) =>
+              setOpt("cursorSpeed", e.target.value as "subtle" | "cinematic")
+            }
+          >
+            <option value="subtle">Subtle (fast)</option>
+            <option value="cinematic">Cinematic (slow)</option>
+          </select>
+        </div>
         <div className="row">
           <label>Max autonomous steps</label>
           <input
